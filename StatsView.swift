@@ -205,7 +205,7 @@ struct StatsView: View {
             HStack {
                 Text("累计存钱曲线").font(.headline).foregroundStyle(Theme.text)
                 Spacer()
-                Text(Money.s(totalNet))
+                Text(Money.s(store.totalNet))
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.mint)

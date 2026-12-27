@@ -24,6 +24,8 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
 2. 自动创建/更新 GitHub Release（标签 `v2.0.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
+> 说明：第 2 步所需的 `permissions: contents: write` 与 Release 步骤已写在 `ci/ios-workflow-v2.yml`。当前 `.github/workflows/ios.yml` 还是只上传 artifact 的版本（当前使用的 GitHub App 令牌没有 `workflows` 权限，无法直接修改 `.github/workflows/` 下的文件）。在 GitHub 网页把 `ci/ios-workflow-v2.yml` 的内容覆盖到 `.github/workflows/ios.yml` 并提交（或给该 GitHub App 开通 Workflows 读写权限），之后的推送就会自动更新 Release；在此之前，Releases 页面上的 `v2.0.0` 附件是手动挂上去的。
+
 ## 安装到 iPhone / iPad
 
 1. 打开仓库 Releases 页面，下载最新版的 `SavingLedger.ipa`（或到 Actions 运行页 Artifacts 下载 `SavingLedger-ipa` 再解压）。
