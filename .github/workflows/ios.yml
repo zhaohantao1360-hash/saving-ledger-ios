@@ -3,11 +3,7 @@ name: Build IPA
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build:
@@ -42,36 +38,8 @@ jobs:
           zip -qr SavingLedger.ipa Payload
           ls -la SavingLedger.ipa
 
-      - name: Read app version
-        id: version
-        run: |
-          VERSION=$(grep -m1 'MARKETING_VERSION:' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
-          if [ -z "$VERSION" ]; then VERSION="2.0.0"; fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Upload IPA artifact
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: SavingLedger-ipa
           path: SavingLedger.ipa
-
-      - name: Publish GitHub Release
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: 存钱小账本 v${{ steps.version.outputs.version }}
-          body: |
-            存钱小账本 iOS / iPadOS v${{ steps.version.outputs.version }}
-
-            - iPhone + iPad 通用（iOS 16.0 及以上）的未签名侧载包
-            - 下载 `SavingLedger.ipa`，用轻松签 / AltStore / SideStore 等工具签名后安装
-            - 完整 v2 功能：多目标、统计图表（Swift Charts）、52 周 / 365 天挑战、JSON 备份导入导出、CSV 导出
-            - 旧版 v1 数据首次打开自动迁移到 v2，原数据保留
-
-            构建自 ${{ github.sha }}
-          files: SavingLedger.ipa
-          overwrite_files: true
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
