@@ -13,17 +13,23 @@ targets:
     platform: iOS
     sources:
       - path: SavingLedgerApp.swift
+      - path: Models.swift
       - path: Store.swift
+      - path: Theme.swift
       - path: ContentView.swift
+      - path: HomeView.swift
+      - path: StatsView.swift
+      - path: ChallengeView.swift
+      - path: SettingsView.swift
       - path: Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhaohantao.savingledger
         PRODUCT_NAME: SavingLedger
         INFOPLIST_FILE: Info.plist
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
-        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "2.0.0"
+        CURRENT_PROJECT_VERSION: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_ALLOWED: NO

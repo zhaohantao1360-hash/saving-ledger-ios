@@ -1,0 +1,946 @@
+import SwiftUI
+
+struct HomeView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.horizontalSizeClass) private var hSize
+    @State private var showNewGoal = false
+
+    private var isRegular: Bool { hSize == .regular }
+
+    var body: some View {
+        ScrollView {
+            Group {
+                if isRegular {
+                    HStack(alignment: .top, spacing: 18) {
+                        VStack(spacing: 14) {
+                            heroCard
+                            goalChips
+                            goalSection
+                        }
+                        .frame(maxWidth: .infinity, alignment: .top)
+                        VStack(spacing: 14) {
+                            RecordFormCard()
+                            LedgerCardView()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .top)
+                    }
+                } else {
+                    VStack(spacing: 14) {
+                        heroCard
+                        goalChips
+                        goalSection
+                        RecordFormCard()
+                        LedgerCardView()
+                    }
+                }
+            }
+            .frame(maxWidth: 1120)
+            .frame(maxWidth: .infinity)
+            .padding(16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(BackgroundView())
+        .navigationTitle("总览")
+        .sheet(isPresented: $showNewGoal) {
+            GoalEditorView(goal: nil)
+        }
+    }
+
+    // MARK: Hero
+
+    private var heroCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("全部目标加起来")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+            Text(Money.s(store.totalActiveSaved))
+                .font(.system(size: isRegular ? 40 : 34, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            HStack(spacing: 8) {
+                Text("本月 " + Money.signed(store.monthNetNow))
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background((store.monthNetNow < 0 ? Theme.out : Theme.mint).opacity(0.16), in: Capsule())
+                    .foregroundStyle(store.monthNetNow < 0 ? Theme.out : Theme.mint)
+                if store.streakDays > 0 {
+                    Text("🔥 连续 \(store.streakDays) 天")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Theme.gold.opacity(0.16), in: Capsule())
+                        .foregroundStyle(Theme.gold)
+                } else {
+                    Text("\(store.activeGoals.count) 个目标 · 目标合计 \(Money.s(store.totalTargetActive))")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .card()
+    }
+
+    // MARK: Goal chips
+
+    private var goalChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(store.activeGoals) { g in
+                    Button {
+                        store.switchActiveGoal(g.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(g.emoji)
+                            Text(g.name)
+                                .font(.footnote.weight(.medium))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background((store.currentGoal?.id == g.id ? Theme.mint.opacity(0.20) : Color.white.opacity(0.06)), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(store.currentGoal?.id == g.id ? Theme.mint.opacity(0.75) : Theme.stroke, lineWidth: 1)
+                        )
+                        .foregroundStyle(store.currentGoal?.id == g.id ? Theme.mint : Theme.text.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    showNewGoal = true
+                } label: {
+                    Text("＋ 新目标")
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Theme.stroke, lineWidth: 1)
+                        )
+                        .foregroundStyle(Theme.subtext)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    // MARK: Goal section
+
+    @ViewBuilder
+    private var goalSection: some View {
+        if let g = store.currentGoal {
+            GoalCardView(goal: g)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("🌱").font(.system(size: 34))
+                Text("还没有目标").font(.headline).foregroundStyle(Theme.text)
+                Text("设一个金额和日期，我帮你算每天要存多少。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+                Button {
+                    showNewGoal = true
+                } label: {
+                    Text("新建目标")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(Color.black)
+                }
+                .buttonStyle(.plain)
+            }
+            .card()
+        }
+    }
+}
+
+// MARK: - Goal card
+
+struct GoalCardView: View {
+    @EnvironmentObject private var store: Store
+    let goal: Goal
+    @State private var showEditor = false
+
+    private var saved: Double { store.saved(for: goal) }
+    private var pct: Double { goal.target > 0 ? max(0, min(1, saved / goal.target)) : 0 }
+    private var rem: Double { max(0, goal.target - saved) }
+    private var leftDays: Int? {
+        goal.deadline.isEmpty ? nil : DayDate.daysBetween(DayDate.todayStr(), goal.deadline)
+    }
+
+    private var deadlineText: String {
+        guard !goal.deadline.isEmpty else { return "还没设目标日期" }
+        let ds = goal.deadline.replacingOccurrences(of: "-", with: "/")
+        guard let left = leftDays else { return "目标 " + ds }
+        if left > 0 { return "目标 \(ds) · 还剩 \(left) 天" }
+        if left == 0 { return "目标日期就是今天" }
+        return "目标 \(ds) · 已过期 \(abs(left)) 天"
+    }
+
+    private var perDayText: String { pace(1) }
+    private var perWeekText: String { pace(7) }
+    private var perMonthText: String { pace(30.44) }
+
+    private func pace(_ multiplier: Double) -> String {
+        guard rem > 0, let left = leftDays, left > 0 else { return "—" }
+        return Money.s(rem / Double(left) * multiplier)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Text(goal.emoji).font(.system(size: 28))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(goal.name).font(.headline).foregroundStyle(Theme.text)
+                    Text(deadlineText).font(.caption).foregroundStyle(Theme.subtext)
+                }
+                Spacer()
+                Button("编辑") { showEditor = true }
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(Theme.text)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(Money.s(saved))
+                    .font(.system(size: 30, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.mint)
+                Text("/ " + Money.s(goal.target))
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.subtext)
+                Spacer()
+                if goal.target > 0 {
+                    Text("\(Int((pct * 100).rounded()))%")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.mint)
+                }
+            }
+
+            ProgressBar(progress: pct)
+
+            if goal.target > 0 {
+                if rem <= 0 {
+                    Text("已达成 🎉 可以去「我的」新建下一个目标")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.mint)
+                } else {
+                    HStack(spacing: 4) {
+                        Text("还差").font(.footnote).foregroundStyle(Theme.subtext)
+                        Text(Money.s(rem)).font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.text)
+                    }
+                }
+            } else {
+                Text("点右上角「编辑」设一个目标金额")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+            }
+
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+
+            HStack(spacing: 8) {
+                paceItem(value: perDayText, label: "每天")
+                paceItem(value: perWeekText, label: "每周")
+                paceItem(value: perMonthText, label: "每月")
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.etaText(for: goal))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.gold)
+                    Text("按最近节奏预计达成")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.subtext)
+                }
+                Spacer()
+            }
+            .padding(10)
+            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .card()
+        .sheet(isPresented: $showEditor) {
+            GoalEditorView(goal: goal)
+        }
+    }
+
+    private func paceItem(value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(Theme.subtext)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - Record form card
+
+struct RecordFormCard: View {
+    @EnvironmentObject private var store: Store
+    @FocusState private var focused: Field?
+
+    enum Field { case amount, note }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(store.draft.type == "out" ? "记一笔取出" : "记一笔存入")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Text(DayDate.monthLabelNow())
+                    .font(.caption2)
+                    .foregroundStyle(Theme.subtext)
+            }
+
+            typeSegment
+            amountRow
+            quickRow
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("分类").font(.caption).foregroundStyle(Theme.subtext)
+                FlowLayout(spacing: 8) {
+                    ForEach(LedgerCats.forType(store.draft.type), id: \.self) { cat in
+                        ChipButton(title: cat,
+                                   isOn: store.draft.category == cat,
+                                   tint: store.draft.type == "out" ? Theme.out : Theme.mint) {
+                            store.draft.category = cat
+                        }
+                    }
+                }
+            }
+
+            if store.activeGoals.count > 1 {
+                goalPicker
+            }
+
+            dateAndNote
+            submitButton
+        }
+        .card()
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { focused = nil }
+            }
+        }
+    }
+
+    private var typeSegment: some View {
+        HStack(spacing: 0) {
+            segmentButton(title: "存入", active: store.draft.type != "out", tint: Theme.mint) {
+                store.setDraftType("in")
+            }
+            segmentButton(title: "取出", active: store.draft.type == "out", tint: Theme.out) {
+                store.setDraftType("out")
+            }
+        }
+        .padding(3)
+        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func segmentButton(title: String, active: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(active ? tint.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .foregroundStyle(active ? tint : Theme.subtext)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var amountRow: some View {
+        HStack(spacing: 8) {
+            Text("¥")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(Theme.subtext)
+            TextField("0", text: $store.draft.amount)
+                .keyboardType(.decimalPad)
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .focused($focused, equals: .amount)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var quickRow: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
+            ForEach(store.state.settings.quick.indices, id: \.self) { idx in
+                quickButton(store.state.settings.quick[idx])
+            }
+        }
+    }
+
+    private func quickButton(_ v: Double) -> some View {
+        let on = store.draft.amount == Money.plain(v)
+        return Button {
+            store.draft.amount = Money.plain(v)
+        } label: {
+            Text("¥" + Money.plain(v))
+                .font(.footnote.weight(.medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(on ? Theme.mint.opacity(0.2) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(on ? Theme.mint.opacity(0.7) : Color.clear, lineWidth: 1)
+                )
+                .foregroundStyle(on ? Theme.mint : Theme.text.opacity(0.9))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var draftGoalLabel: String {
+        let cur = store.goal(store.draft.goalId) ?? store.currentGoal
+        return (cur?.emoji ?? "🌱") + " " + (cur?.name ?? "选择目标")
+    }
+
+    private var goalPicker: some View {
+        HStack {
+            Text("记到哪个目标").font(.caption).foregroundStyle(Theme.subtext)
+            Spacer()
+            Menu {
+                ForEach(store.activeGoals) { g in
+                    Button {
+                        store.draft.goalId = g.id
+                    } label: {
+                        Text((store.draft.goalId == g.id ? "✓ " : "") + g.emoji + " " + g.name)
+                    }
+                }
+            } label: {
+                Text(draftGoalLabel + " ▾")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+    }
+
+    private var dateAndNote: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("日期（可补记）").font(.caption).foregroundStyle(Theme.subtext)
+                Spacer()
+                DatePicker("", selection: $store.draft.date, in: ...Date(), displayedComponents: .date)
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            TextField("备注（可不填，如：少喝一杯奶茶）", text: $store.draft.note)
+                .focused($focused, equals: .note)
+                .padding(12)
+                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(Theme.text)
+                .onChange(of: store.draft.note) { newValue in
+                    if newValue.count > 30 {
+                        store.draft.note = String(newValue.prefix(30))
+                    }
+                }
+        }
+    }
+
+    private var submitLabel: String {
+        let base = store.draft.type == "out" ? "取出" : "存入"
+        if let amt = Double(store.draft.amount.trimmingCharacters(in: .whitespaces)), amt.isFinite, amt > 0 {
+            return base + " " + Money.s(amt)
+        }
+        return base
+    }
+
+    private var submitButton: some View {
+        Button {
+            focused = nil
+            _ = store.submitDraft()
+        } label: {
+            Text(submitLabel)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(store.draft.type == "out" ? Theme.out : Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(Color.black)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Ledger card
+
+struct MonthGroup: Identifiable {
+    let id: String
+    let items: [LedgerRecord]
+    let net: Double
+}
+
+struct LedgerCardView: View {
+    @EnvironmentObject private var store: Store
+    @State private var query = ""
+    @State private var typeFilter = "all"
+    @State private var goalFilter = "all"
+    @State private var editing: LedgerRecord?
+
+    private var filtered: [LedgerRecord] {
+        var recs = store.state.records
+        if typeFilter != "all" {
+            recs = recs.filter { ($0.isOut ? "out" : "in") == typeFilter }
+        }
+        if goalFilter != "all" {
+            recs = recs.filter { $0.goalId == goalFilter }
+        }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            recs = recs.filter {
+                $0.note.lowercased().contains(q) ||
+                $0.category.lowercased().contains(q) ||
+                store.goalName($0.goalId).lowercased().contains(q)
+            }
+        }
+        return recs.sorted { a, b in
+            a.date != b.date ? a.date > b.date : a.at > b.at
+        }
+    }
+
+    private var groups: [MonthGroup] {
+        var dict: [String: [LedgerRecord]] = [:]
+        for r in filtered {
+            let key = r.date.count >= 7 ? String(r.date.prefix(7)) : "未知"
+            dict[key, default: []].append(r)
+        }
+        return dict.keys.sorted(by: >).map { key in
+            let items = dict[key] ?? []
+            let net = items.reduce(0.0) { $0 + ($1.isOut ? -$1.amount : $1.amount) }
+            return MonthGroup(id: key, items: items, net: Money.round2(net))
+        }
+    }
+
+    private var sortedGoals: [Goal] {
+        store.state.goals.sorted { a, b in
+            (a.archived ? 1 : 0) != (b.archived ? 1 : 0)
+                ? (a.archived ? 1 : 0) < (b.archived ? 1 : 0)
+                : a.createdAt < b.createdAt
+        }
+    }
+
+    private var goalFilterLabel: String {
+        if goalFilter == "all" { return "全部目标" }
+        return store.goalName(goalFilter)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("流水").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                Menu {
+                    Button("全部目标") { goalFilter = "all" }
+                    ForEach(sortedGoals) { g in
+                        Button((goalFilter == g.id ? "✓ " : "") + g.name) { goalFilter = g.id }
+                    }
+                } label: {
+                    Text(goalFilterLabel + " ▾")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.subtext)
+                        .lineLimit(1)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+                TextField("搜备注、分类或目标", text: $query)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.text)
+                    .autocorrectionDisabled()
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.subtext)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            HStack(spacing: 8) {
+                ForEach(["all", "in", "out"], id: \.self) { t in
+                    ChipButton(title: typeLabel(t),
+                               isOn: typeFilter == t,
+                               tint: t == "out" ? Theme.out : Theme.mint) {
+                        typeFilter = t
+                    }
+                }
+                Spacer()
+            }
+
+            if groups.isEmpty {
+                VStack(spacing: 6) {
+                    Text("🪙").font(.title2)
+                    Text(store.state.records.isEmpty ? "还没有记录，记下第一笔吧" : "没有符合条件的记录")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.subtext)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+            } else {
+                ForEach(groups) { group in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(DayDate.monthLabel(group.id))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.subtext)
+                            Spacer()
+                            Text((group.net < 0 ? "净取出 " : "净存入 ") + Money.s(abs(group.net)))
+                                .font(.caption2.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(group.net < 0 ? Theme.out : Theme.mint.opacity(0.9))
+                        }
+                        .padding(.top, 4)
+                        ForEach(group.items) { rec in
+                            Button {
+                                editing = rec
+                            } label: {
+                                recordRow(rec)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .card()
+        .sheet(item: $editing) { rec in
+            RecordEditorView(record: rec)
+        }
+    }
+
+    private func typeLabel(_ t: String) -> String {
+        if t == "in" { return "存入" }
+        if t == "out" { return "取出" }
+        return "全部"
+    }
+
+    private func recordRow(_ r: LedgerRecord) -> some View {
+        HStack(spacing: 10) {
+            Text(r.isOut ? "−" : "＋")
+                .font(.subheadline.weight(.bold))
+                .frame(width: 28, height: 28)
+                .background((r.isOut ? Theme.out : Theme.mint).opacity(0.15), in: Circle())
+                .foregroundStyle(r.isOut ? Theme.out : Theme.mint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.note.trimmingCharacters(in: .whitespaces).isEmpty ? r.category : r.note)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(DayDate.mdLabel(r.date) + " · " + r.category + " · " + store.goalName(r.goalId))
+                    .font(.caption2)
+                    .foregroundStyle(Theme.subtext)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Text((r.isOut ? "−" : "+") + Money.s(r.amount))
+                .font(.footnote.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(r.isOut ? Theme.out : Theme.mint)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Edit record sheet
+
+struct RecordEditorView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let record: LedgerRecord
+
+    @State private var type = "in"
+    @State private var amountText = ""
+    @State private var date = Date()
+    @State private var category = "其他"
+    @State private var note = ""
+    @State private var goalId = ""
+    @State private var loaded = false
+
+    private var categoryOptions: [String] {
+        var opts = LedgerCats.all
+        if !category.isEmpty && !opts.contains(category) { opts.append(category) }
+        return opts
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("记录") {
+                    Picker("类型", selection: $type) {
+                        Text("存入").tag("in")
+                        Text("取出").tag("out")
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: type) { newType in
+                        let cats = LedgerCats.forType(newType)
+                        if !cats.contains(category) { category = cats.first ?? "其他" }
+                    }
+                    HStack {
+                        Text("金额（元）")
+                        TextField("0", text: $amountText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    DatePicker("日期", selection: $date, in: ...Date(), displayedComponents: .date)
+                    Picker("分类", selection: $category) {
+                        ForEach(categoryOptions, id: \.self) { c in
+                            Text(c).tag(c)
+                        }
+                    }
+                    TextField("备注", text: $note)
+                    if store.state.goals.count > 1 {
+                        Picker("所属目标", selection: $goalId) {
+                            ForEach(store.state.goals) { g in
+                                Text(g.emoji + " " + g.name).tag(g.id)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        store.deleteRecord(record.id)
+                        dismiss()
+                    } label: {
+                        Text("删除这条记录").frame(maxWidth: .infinity)
+                    }
+                    Text("删除后 5 秒内可在底部点「撤回」恢复。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(BackgroundView())
+            .navigationTitle("编辑记录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                }
+            }
+            .onAppear(perform: load)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        type = record.isOut ? "out" : "in"
+        amountText = Money.plain(record.amount)
+        date = DayDate.date(from: record.date)
+        category = record.category
+        note = record.note
+        goalId = record.goalId
+    }
+
+    private func save() {
+        let amt = Double(amountText.trimmingCharacters(in: .whitespaces)) ?? 0
+        guard amt > 0 else {
+            store.showToast("金额要大于 0")
+            return
+        }
+        let dateStr = DayDate.string(from: date)
+        var rec = record
+        rec.type = type == "out" ? "out" : "in"
+        rec.amount = Money.round2(amt)
+        rec.category = category
+        rec.date = dateStr
+        rec.at = dateStr == DayDate.todayStr() ? DayDate.nowMs() : DayDate.noonMs(dateStr)
+        rec.note = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        if store.state.goals.count > 1 && !goalId.isEmpty {
+            rec.goalId = goalId
+        }
+        store.updateRecord(rec)
+        dismiss()
+    }
+}
+
+// MARK: - Goal editor sheet (create + edit + reset progress)
+
+struct GoalEditorView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let goal: Goal?
+
+    @State private var name = ""
+    @State private var emoji = "🌱"
+    @State private var targetText = ""
+    @State private var deadline = Date()
+    @State private var initialText = "0"
+    @State private var loaded = false
+    @State private var showResetConfirm = false
+
+    private var isNew: Bool { goal == nil }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("图标") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], spacing: 8) {
+                        ForEach(LedgerCats.emojis, id: \.self) { e in
+                            Button {
+                                emoji = e
+                            } label: {
+                                Text(e)
+                                    .font(.title3)
+                                    .frame(width: 44, height: 40)
+                                    .background(emoji == e ? Theme.mint.opacity(0.25) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(emoji == e ? Theme.mint : Color.clear, lineWidth: 1.5)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("目标") {
+                    TextField("目标名称（例如：旅行基金）", text: $name)
+                    HStack {
+                        Text("目标金额（元）")
+                        TextField("10000", text: $targetText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    DatePicker("目标日期", selection: $deadline, displayedComponents: .date)
+                    HStack {
+                        Text("已经存了多少（元）")
+                        TextField("0", text: $initialText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    Text("初始金额算进这个目标的已存金额，适合把旧账一起带进来。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+                }
+
+                if !isNew {
+                    Section {
+                        Button(role: .destructive) {
+                            showResetConfirm = true
+                        } label: {
+                            Text("重置这个目标的进度（清空已存）").frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(BackgroundView())
+            .navigationTitle(isNew ? "新建目标" : "编辑目标")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isNew ? "创建" : "保存") { save() }
+                }
+            }
+            .onAppear(perform: load)
+            .alert("重置进度", isPresented: $showResetConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("确认重置", role: .destructive) {
+                    if let g = goal {
+                        store.resetGoalProgress(g.id)
+                    }
+                    dismiss()
+                }
+            } message: {
+                Text("会把「\(goal?.name ?? "")」的初始金额清零，并删除它的记录。目标金额和日期保留。")
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        if let g = goal {
+            name = g.name
+            emoji = g.emoji
+            targetText = Money.plain(g.target)
+            deadline = DayDate.parse(g.deadline) ?? Date()
+            initialText = Money.plain(g.initial)
+        } else {
+            name = ""
+            emoji = "🌱"
+            targetText = ""
+            deadline = DayDate.parse(DayDate.addMonths(6)) ?? Date()
+            initialText = "0"
+        }
+    }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = String((trimmed.isEmpty ? "存钱目标" : trimmed).prefix(20))
+        let target = Money.round2(Double(targetText.trimmingCharacters(in: .whitespaces)) ?? 0)
+        guard target > 0 else {
+            store.showToast("目标金额要大于 0")
+            return
+        }
+        let deadlineStr = DayDate.string(from: deadline)
+        let initial = max(0, Money.round2(Double(initialText.trimmingCharacters(in: .whitespaces)) ?? 0))
+        if var g = goal {
+            g.name = cleanName
+            g.emoji = emoji
+            g.target = target
+            g.deadline = deadlineStr
+            g.initial = initial
+            store.updateGoal(g)
+        } else {
+            store.createGoal(name: cleanName, emoji: emoji, target: target, deadline: deadlineStr, initial: initial)
+        }
+        dismiss()
+    }
+}

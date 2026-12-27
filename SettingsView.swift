@@ -1,0 +1,671 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct TextFileDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json, .commaSeparatedText, .plainText] }
+
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+enum ClearStep {
+    case first
+    case second
+}
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    @State private var quickTexts: [String] = []
+    @FocusState private var focusIdx: Int?
+
+    @State private var showNewGoal = false
+    @State private var editGoal: Goal?
+    @State private var deleteTarget: Goal?
+    @State private var showDeleteAlert = false
+
+    @State private var clearStep: ClearStep?
+
+    @State private var showExporter = false
+    @State private var showImporter = false
+    @State private var exportDoc: TextFileDocument?
+    @State private var exportName = "saving-ledger-backup"
+    @State private var exportType: UTType = .json
+    @State private var exportToastText = "备份已导出"
+
+    private var isRegular: Bool { hSize == .regular }
+
+    private var sortedGoals: [Goal] {
+        store.state.goals.sorted { a, b in
+            let aa = a.archived ? 1 : 0
+            let bb = b.archived ? 1 : 0
+            if aa != bb { return aa < bb }
+            return a.createdAt < b.createdAt
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            Group {
+                if isRegular {
+                    HStack(alignment: .top, spacing: 18) {
+                        VStack(spacing: 14) {
+                            quickCard
+                            goalCard
+                        }
+                        .frame(maxWidth: .infinity, alignment: .top)
+                        VStack(spacing: 14) {
+                            backupCard
+                            dataCard
+                            aboutCard
+                        }
+                        .frame(maxWidth: .infinity, alignment: .top)
+                    }
+                } else {
+                    VStack(spacing: 14) {
+                        quickCard
+                        goalCard
+                        backupCard
+                        dataCard
+                        aboutCard
+                    }
+                }
+            }
+            .frame(maxWidth: 1120)
+            .frame(maxWidth: .infinity)
+            .padding(16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(BackgroundView())
+        .navigationTitle("我的")
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { focusIdx = nil }
+            }
+        }
+        .onAppear { loadQuick() }
+        .sheet(isPresented: $showNewGoal) {
+            GoalEditorView(goal: nil)
+        }
+        .sheet(item: $editGoal) { g in
+            GoalEditorView(goal: g)
+        }
+        .sheet(item: $store.pendingImport) { pending in
+            ImportConfirmView(pending: pending)
+        }
+        .fileExporter(isPresented: $showExporter,
+                      document: exportDoc,
+                      contentType: exportType,
+                      defaultFilename: exportName) { result in
+            switch result {
+            case .success:
+                store.showToast(exportToastText)
+            case .failure:
+                store.showToast("导出没有成功")
+            }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json, .plainText]) { result in
+            switch result {
+            case .success(let url):
+                handleImport(url)
+            case .failure:
+                store.showToast("没有选到文件")
+            }
+        }
+        .alert("删除目标", isPresented: $showDeleteAlert, presenting: deleteTarget) { g in
+            Button("取消", role: .cancel) {}
+            Button("归档") { store.archiveGoal(g.id) }
+            Button("删除", role: .destructive) { store.deleteGoal(g.id) }
+        } message: { g in
+            Text("「\(g.name)」和它的 \(store.recordCount(forGoal: g.id)) 条记录会一起删除，无法恢复。只想收起来的话，归档更合适。")
+        }
+    }
+
+    // MARK: Quick presets
+
+    private func loadQuick() {
+        quickTexts = store.state.settings.quick.map { Money.plain($0) }
+    }
+
+    private func saveQuick() {
+        focusIdx = nil
+        let vals = quickTexts.compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            .filter { $0.isFinite && $0 > 0 }
+        store.saveQuickAmounts(vals)
+        if !store.state.settings.quick.isEmpty {
+            loadQuick()
+        }
+    }
+
+    private func removeQuick(at index: Int) {
+        guard quickTexts.indices.contains(index), quickTexts.count > 1 else { return }
+        quickTexts.remove(at: index)
+    }
+
+    private var quickCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("快捷金额")
+                .font(.headline)
+                .foregroundStyle(Theme.text)
+            Text("总览页的快捷按钮，换成你最常用的数（最多 6 个）。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+
+            ForEach(quickTexts.indices, id: \.self) { i in
+                HStack(spacing: 8) {
+                    Text("\(i + 1)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+                        .frame(width: 16)
+                    Text("¥").foregroundStyle(Theme.subtext)
+                    TextField("金额", text: quickBinding(i))
+                        .keyboardType(.decimalPad)
+                        .focused($focusIdx, equals: i)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(Theme.text)
+                    if quickTexts.count > 1 {
+                        Button {
+                            removeQuick(at: i)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .foregroundStyle(Theme.subtext)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if quickTexts.count < 6 {
+                Button {
+                    quickTexts.append("")
+                } label: {
+                    Text("＋ 添加一个快捷金额")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.mint)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                saveQuick()
+            } label: {
+                Text("保存快捷金额")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Theme.stroke, lineWidth: 1)
+                    )
+                    .foregroundStyle(Theme.text)
+            }
+            .buttonStyle(.plain)
+        }
+        .card()
+    }
+
+    private func quickBinding(_ i: Int) -> Binding<String> {
+        Binding(
+            get: { i < quickTexts.count ? quickTexts[i] : "" },
+            set: { newValue in
+                if i < quickTexts.count { quickTexts[i] = newValue }
+            }
+        )
+    }
+
+    // MARK: Goal management
+
+    private var goalCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("目标管理")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Text("\(store.activeGoals.count) 个进行中")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.subtext)
+            }
+
+            if sortedGoals.isEmpty {
+                Text("还没有目标，点下面新建一个。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+            } else {
+                ForEach(sortedGoals) { g in
+                    GoalRowView(goal: g,
+                                isCurrent: g.id == store.state.activeGoalId,
+                                onEdit: { editGoal = g },
+                                onArchiveToggle: {
+                                    if g.archived {
+                                        store.unarchiveGoal(g.id)
+                                    } else {
+                                        store.archiveGoal(g.id)
+                                    }
+                                },
+                                onDelete: {
+                                    deleteTarget = g
+                                    showDeleteAlert = true
+                                })
+                    if g.id != sortedGoals.last?.id {
+                        Rectangle().fill(Theme.stroke).frame(height: 1)
+                    }
+                }
+            }
+
+            Button {
+                showNewGoal = true
+            } label: {
+                Text("＋ 新建目标")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Theme.stroke, lineWidth: 1)
+                    )
+                    .foregroundStyle(Theme.text)
+            }
+            .buttonStyle(.plain)
+        }
+        .card()
+    }
+
+    // MARK: Backup & export
+
+    private var backupCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("备份与导出")
+                .font(.headline)
+                .foregroundStyle(Theme.text)
+            Text("数据只存在这台设备里，换手机/iPad 或删 App 前先导出一份。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+
+            backupRow(title: "导出 JSON 备份",
+                      subtitle: "目标、流水、挑战进度全都在里面，和网页版 v2 格式互通",
+                      action: exportJSON)
+            backupRow(title: "导入 JSON 备份",
+                      subtitle: "支持本 App、网页版 v2 和旧版 v1 备份；先校验，再让你确认覆盖",
+                      action: { showImporter = true })
+            backupRow(title: "导出 CSV 表格",
+                      subtitle: "带 UTF-8 BOM，Excel 打开中文不乱码",
+                      action: exportCSV)
+        }
+        .card()
+    }
+
+    private func backupRow(title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Theme.text)
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.subtext)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Theme.subtext)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.stroke, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func exportJSON() {
+        focusIdx = nil
+        guard let data = store.makeExportJSON() else {
+            store.showToast("导出失败，请重试")
+            return
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd"
+        exportDoc = TextFileDocument(data: data)
+        exportType = .json
+        exportName = "saving-ledger-backup-" + f.string(from: Date())
+        exportToastText = "备份已导出"
+        showExporter = true
+    }
+
+    private func exportCSV() {
+        focusIdx = nil
+        let csv = store.makeCSV()
+        exportDoc = TextFileDocument(data: Data(csv.utf8))
+        exportType = .commaSeparatedText
+        exportName = "saving-ledger-" + DayDate.todayStr()
+        exportToastText = "CSV 已导出"
+        showExporter = true
+    }
+
+    private func handleImport(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            store.showToast("文件读取失败")
+            return
+        }
+        switch store.parseImport(data: data) {
+        case .success(let st):
+            store.pendingImport = PendingImport(state: st)
+        case .failure(let err):
+            switch err {
+            case .invalidJSON:
+                store.showToast("这不是有效的 JSON 文件")
+            case .badFormat:
+                store.showToast("备份格式不对：缺少 goals 或 records")
+            case .empty:
+                store.showToast("这份备份是空的")
+            case .unreadable:
+                store.showToast("备份内容损坏，没能导入")
+            }
+        }
+    }
+
+    // MARK: Data & clear
+
+    private var clearAlertTitle: String {
+        clearStep == .second ? "再确认一次" : "清除所有数据"
+    }
+
+    private var clearAlertMessage: String {
+        if clearStep == .second {
+            return "真的要清空吗？现在有 \(store.state.records.count) 条记录、\(store.state.goals.count) 个目标。清空前会在本机留一份快照。"
+        }
+        return "会删掉全部目标、流水和挑战进度，无法恢复。建议先导出一份 JSON 备份。"
+    }
+
+    private var clearAlertBinding: Binding<Bool> {
+        Binding(
+            get: { clearStep != nil },
+            set: { presented in
+                if !presented { clearStep = nil }
+            }
+        )
+    }
+
+    private var dataCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("数据")
+                .font(.headline)
+                .foregroundStyle(Theme.text)
+            kvRow("版本", store.appVersionText)
+            kvRow("存储位置", "本机（UserDefaults）")
+            kvRow("内容", "\(store.state.records.count) 笔记录 · \(store.state.goals.count) 个目标")
+            kvRow("最早记录", store.firstRecordDateText)
+
+            Button {
+                clearStep = .first
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("清除所有数据").font(.subheadline.weight(.medium))
+                    Text("需要连续确认两次，清空前会自动留一份本机快照")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.subtext)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Theme.out.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Theme.out.opacity(0.4), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.out)
+            .padding(.top, 4)
+        }
+        .card()
+        .alert(clearAlertTitle, isPresented: clearAlertBinding) {
+            if clearStep == .second {
+                Button("取消", role: .cancel) { clearStep = nil }
+                Button("确认清空", role: .destructive) {
+                    clearStep = nil
+                    store.clearAllData()
+                }
+            } else {
+                Button("取消", role: .cancel) { clearStep = nil }
+                Button("继续", role: .destructive) { clearStep = .second }
+            }
+        } message: {
+            Text(clearAlertMessage)
+        }
+    }
+
+    private func kvRow(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(key)
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+            Spacer()
+            Text(value)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    // MARK: About / sideloading
+
+    private var aboutCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("关于与侧载说明")
+                .font(.headline)
+                .foregroundStyle(Theme.text)
+            kvRow("版本", "存钱小账本 " + store.appVersionText)
+            kvRow("设备", "iPhone + iPad 通用 · iOS 16.0+")
+            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .card()
+    }
+}
+
+// MARK: - Goal row
+
+struct GoalRowView: View {
+    @EnvironmentObject private var store: Store
+    let goal: Goal
+    let isCurrent: Bool
+    let onEdit: () -> Void
+    let onArchiveToggle: () -> Void
+    let onDelete: () -> Void
+
+    private var saved: Double { store.saved(for: goal) }
+    private var pct: Double { goal.target > 0 ? max(0, min(1, saved / goal.target)) : 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                Text(goal.emoji).font(.title3)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(goal.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                        if isCurrent {
+                            Text("当前")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Theme.mint.opacity(0.2), in: Capsule())
+                                .foregroundStyle(Theme.mint)
+                        }
+                        if goal.archived {
+                            Text("已归档")
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.white.opacity(0.1), in: Capsule())
+                                .foregroundStyle(Theme.subtext)
+                        }
+                    }
+                    Text(Money.s(saved) + " / " + Money.s(goal.target))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.subtext)
+                    ProgressBar(progress: pct, height: 6)
+                }
+                Spacer(minLength: 4)
+            }
+            HStack(spacing: 8) {
+                miniButton("编辑", action: onEdit)
+                miniButton(goal.archived ? "恢复" : "归档", action: onArchiveToggle)
+                miniButton("删除", tint: Theme.out, action: onDelete)
+                Spacer()
+            }
+        }
+        .padding(.vertical, 4)
+        .opacity(goal.archived ? 0.78 : 1)
+    }
+
+    private func miniButton(_ title: String, tint: Color = Theme.text, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Theme.stroke, lineWidth: 1)
+                )
+                .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Import confirmation sheet
+
+struct ImportConfirmView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let pending: PendingImport
+
+    private var st: LedgerStateV2 { pending.state }
+
+    private var totalSaved: Double {
+        Money.round2(st.goals.reduce(0) { $0 + LedgerStateV2.saved(of: $1, in: st.records) })
+    }
+
+    private var dateRange: String {
+        let dates = st.records.map { $0.date }.filter { !$0.isEmpty }.sorted()
+        guard let first = dates.first, let last = dates.last else { return "—" }
+        return first + " ~ " + last
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("文件校验通过。确认后会用它覆盖当前数据。")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.text)
+
+                    VStack(spacing: 10) {
+                        kv("目标", "\(st.goals.count) 个")
+                        kv("记录", "\(st.records.count) 笔")
+                        kv("合计已存", Money.s(totalSaved))
+                        kv("时间范围", dateRange)
+                        kv("挑战打卡", "52 周 \(st.challenges.w52.done.count) 项 · 365 天 \(st.challenges.d365.done.count) 项")
+                    }
+                    .card()
+
+                    Text("导入前会把当前数据另存为本机快照（saving-ledger-v2-preimport），万一导错还能找回。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            store.pendingImport = nil
+                            dismiss()
+                        } label: {
+                            Text("取消")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(Theme.text)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            store.confirmImport(st)
+                            dismiss()
+                        } label: {
+                            Text("覆盖导入")
+                                .font(.subheadline.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(Color.black)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(18)
+            }
+            .background(BackgroundView())
+            .navigationTitle("导入备份")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") {
+                        store.pendingImport = nil
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func kv(_ k: String, _ v: String) -> some View {
+        HStack(alignment: .top) {
+            Text(k)
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+            Spacer()
+            Text(v)
+                .font(.footnote.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}

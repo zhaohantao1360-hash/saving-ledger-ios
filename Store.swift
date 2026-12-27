@@ -1,75 +1,695 @@
 import Foundation
+import SwiftUI
 
-struct Deposit: Identifiable, Codable {
-    var id: UUID = UUID()
-    var amount: Double
-    var note: String
-    var date: Date = Date()
+struct ToastMessage: Identifiable, Equatable {
+    let id = UUID()
+    var text: String
+    var actionLabel: String? = nil
+    var duration: Double = 1.8
 }
 
-struct AppState: Codable {
-    var goalName: String = "我的存钱目标"
-    var target: Double = 10000
-    var deadline: Date = Calendar.current.date(byAdding: .month, value: 6, to: Date()) ?? Date()
-    var initial: Double = 0
-    var records: [Deposit] = []
+enum ImportError: Error {
+    case invalidJSON
+    case badFormat
+    case empty
+    case unreadable
 }
 
+@MainActor
 final class Store: ObservableObject {
-    @Published var state: AppState {
+    @Published var state: LedgerStateV2 {
         didSet { persist() }
     }
+    @Published var draft: RecordDraft = RecordDraft()
+    @Published var toast: ToastMessage?
+    @Published var celebrating: String?
+    @Published var pendingImport: PendingImport?
 
-    private static let key = "saving-ledger-state-v1"
+    private var toastAction: (() -> Void)?
+    private var toastTask: Task<Void, Never>?
+    private var celebrationTask: Task<Void, Never>?
+
+    // Storage keys. v1 key is kept untouched after migration as a safety net.
+    static let v2Key = "saving-ledger-v2"
+    static let v1Key = "saving-ledger-state-v1"
+    static let corruptKey = "saving-ledger-v2-corrupt"
+    static let preimportKey = "saving-ledger-v2-preimport"
+    static let beforeClearKey = "saving-ledger-v2-last-before-clear"
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: Store.key),
-           let decoded = try? JSONDecoder().decode(AppState.self, from: data) {
-            state = decoded
-        } else {
-            state = AppState()
+        let defaults = UserDefaults.standard
+        var loaded: LedgerStateV2?
+        var needsSave = false
+
+        if let data = defaults.data(forKey: Store.v2Key) {
+            if let any = try? JSONSerialization.jsonObject(with: data),
+               let normalized = LedgerStateV2.normalize(any) {
+                loaded = normalized
+            } else {
+                // Keep a copy of the unreadable payload instead of silently discarding it.
+                defaults.set(data, forKey: Store.corruptKey)
+            }
         }
+
+        if loaded == nil, let data = defaults.data(forKey: Store.v1Key) {
+            if let v1 = try? JSONDecoder().decode(V1State.self, from: data) {
+                loaded = LedgerStateV2.migrateIOSV1(v1)
+                needsSave = true
+            } else if let any = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if any["goalName"] != nil || any["records"] != nil {
+                    loaded = LedgerStateV2.migrateIOSV1JSON(any)
+                    needsSave = true
+                }
+            }
+        }
+
+        let st = loaded ?? LedgerStateV2.defaultState()
+        if loaded == nil { needsSave = true }
+        state = st
+        draft = RecordDraft(goalId: st.activeGoalId)
+        if needsSave { persist() }
     }
+
+    // MARK: - Persistence
 
     private func persist() {
         if let data = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(data, forKey: Store.key)
+            UserDefaults.standard.set(data, forKey: Store.v2Key)
         }
     }
 
-    var saved: Double {
-        state.initial + state.records.reduce(0) { $0 + $1.amount }
+    // MARK: - Goal lookups
+
+    var activeGoals: [Goal] { state.goals.filter { !$0.archived } }
+    var archivedGoals: [Goal] { state.goals.filter { $0.archived } }
+
+    func goal(_ id: String) -> Goal? {
+        state.goals.first { $0.id == id }
     }
 
-    func add(amount: Double, note: String) {
-        guard amount > 0 else { return }
-        state.records.append(Deposit(amount: amount, note: note))
+    var currentGoal: Goal? {
+        if let g = state.goals.first(where: { $0.id == state.activeGoalId && !$0.archived }) {
+            return g
+        }
+        return activeGoals.first
     }
 
-    func delete(_ rec: Deposit) {
-        state.records.removeAll { $0.id == rec.id }
-    }
-}
-
-enum Money {
-    private static let formatter: NumberFormatter = {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.maximumFractionDigits = 2
-        f.minimumFractionDigits = 0
-        f.usesGroupingSeparator = true
-        f.groupingSeparator = ","
-        f.decimalSeparator = "."
-        return f
-    }()
-
-    static func s(_ n: Double) -> String {
-        "¥" + (formatter.string(from: NSNumber(value: n)) ?? "0")
+    func goalName(_ id: String) -> String {
+        goal(id)?.name ?? "未关联目标"
     }
 
-    static func plain(_ n: Double) -> String {
-        let v = (n * 100).rounded() / 100
-        if v == v.rounded() { return String(Int(v)) }
-        return String(v)
+    private func currentGoal(in s: LedgerStateV2) -> Goal? {
+        if let g = s.goals.first(where: { $0.id == s.activeGoalId && !$0.archived }) { return g }
+        return s.goals.first(where: { !$0.archived })
+    }
+
+    func saved(for g: Goal) -> Double {
+        LedgerStateV2.saved(of: g, in: state.records)
+    }
+
+    var totalActiveSaved: Double {
+        Money.round2(activeGoals.reduce(0) { $0 + saved(for: $1) })
+    }
+
+    var totalTargetActive: Double {
+        Money.round2(activeGoals.reduce(0) { $0 + max(0, $1.target) })
+    }
+
+    var totalNet: Double {
+        Money.round2(state.records.reduce(0) { $0 + ($1.isOut ? -$1.amount : $1.amount) })
+    }
+
+    var monthNetNow: Double {
+        let key = String(DayDate.todayStr().prefix(7))
+        var s = 0.0
+        for r in state.records where String(r.date.prefix(7)) == key {
+            s += r.isOut ? -r.amount : r.amount
+        }
+        return Money.round2(s)
+    }
+
+    var weekDepositNow: Double {
+        let start = DayDate.weekStartStr()
+        var s = 0.0
+        for r in state.records where !r.isOut && r.date >= start {
+            s += r.amount
+        }
+        return Money.round2(s)
+    }
+
+    var streakDays: Int {
+        var set = Set<String>()
+        for r in state.records where !r.isOut {
+            if !r.date.isEmpty { set.insert(r.date) }
+        }
+        var d = Date()
+        let cal = Calendar(identifier: .gregorian)
+        if !set.contains(DayDate.string(from: d)) {
+            d = cal.date(byAdding: .day, value: -1, to: d) ?? d
+        }
+        var n = 0
+        while set.contains(DayDate.string(from: d)) && n < 3650 {
+            n += 1
+            d = cal.date(byAdding: .day, value: -1, to: d) ?? d
+        }
+        return n
+    }
+
+    var firstRecordDateText: String {
+        let dates = state.records.map { $0.date }.filter { !$0.isEmpty }.sorted()
+        guard let first = dates.first else { return "—" }
+        return DayDate.mdLabel(first) + "开始"
+    }
+
+    /// Mirrors the web app's `etaFor`: estimated completion date from the recent savings pace.
+    func etaText(for g: Goal?) -> String {
+        guard let g = g else { return "—" }
+        let target = g.target
+        let savedAmount = saved(for: g)
+        if target > 0 && savedAmount >= target { return "已达成" }
+        if target <= 0 { return "—" }
+        let rem = target - savedAmount
+        let today = DayDate.todayStr()
+        let gDates = state.records.filter { $0.goalId == g.id }
+            .map { $0.date }.filter { !$0.isEmpty }.sorted()
+        var windowDays = 30
+        if let first = gDates.first, let elapsed = DayDate.daysBetween(first, today) {
+            windowDays = min(30, max(1, elapsed + 1))
+        }
+        let cal = Calendar(identifier: .gregorian)
+        let cutoffDate = cal.date(byAdding: .day, value: -(windowDays - 1), to: Date()) ?? Date()
+        let cutoffStr = DayDate.string(from: cutoffDate)
+        var net = 0.0
+        for r in state.records where r.goalId == g.id && r.date >= cutoffStr {
+            net += r.isOut ? -r.amount : r.amount
+        }
+        let perDay = net / Double(windowDays)
+        if perDay <= 0.01 { return "—" }
+        let days = Int(ceil(rem / perDay))
+        if days > 3650 { return "—" }
+        let etaDate = cal.date(byAdding: .day, value: days, to: Date()) ?? Date()
+        return DayDate.slashString(from: etaDate)
+    }
+
+    // MARK: - Draft & records
+
+    func setDraftType(_ t: String) {
+        draft.type = t == "out" ? "out" : "in"
+        let cats = LedgerCats.forType(draft.type)
+        if !cats.contains(draft.category) {
+            draft.category = cats.first ?? "其他"
+        }
+    }
+
+    func resetDraft() {
+        draft.amount = ""
+        draft.note = ""
+        draft.date = Date()
+        draft.goalId = state.activeGoalId
+        let cats = LedgerCats.forType(draft.type)
+        if !cats.contains(draft.category) {
+            draft.category = cats.first ?? "其他"
+        }
+    }
+
+    func switchActiveGoal(_ id: String) {
+        guard let g = goal(id), !g.archived else { return }
+        var s = state
+        s.activeGoalId = id
+        state = s
+        draft.goalId = id
+    }
+
+    private static func atMs(for dateStr: String) -> Double {
+        if dateStr == DayDate.todayStr() { return DayDate.nowMs() }
+        return DayDate.noonMs(dateStr)
+    }
+
+    @discardableResult
+    func addRecord(type: String, amount: Double, note: String, category: String, goalId: String, dateStr: String) -> Bool {
+        let amt = Money.round2(abs(amount))
+        guard amt > 0 else {
+            showToast("先填一个金额")
+            return false
+        }
+        guard let g = goal(goalId) ?? currentGoal else {
+            showToast("先在「我的」里建一个目标")
+            return false
+        }
+        let kind = type == "out" ? "out" : "in"
+        let before = saved(for: g)
+        if kind == "out" && amt > before + 0.005 {
+            showToast("「\(g.name)」只存了 \(Money.s(before))，取不了这么多")
+            return false
+        }
+        let cleanDate = DayDate.isValid(dateStr) ? dateStr : DayDate.todayStr()
+        let cleanNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        let cleanCategory = category.isEmpty ? (kind == "out" ? "调整" : "其他") : category
+        let rec = LedgerRecord(id: UUID().uuidString,
+                               type: kind,
+                               amount: amt,
+                               note: cleanNote,
+                               category: cleanCategory,
+                               goalId: g.id,
+                               date: cleanDate,
+                               at: Store.atMs(for: cleanDate))
+        var s = state
+        s.records.append(rec)
+        state = s
+        showToast(kind == "out" ? "已取出 \(Money.s(amt))" : "已存入 \(Money.s(amt))")
+        if kind == "in" {
+            let after = before + amt
+            if g.target > 0 && before < g.target && after >= g.target {
+                celebrate(g.name)
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    func submitDraft() -> Bool {
+        let amt = Double(draft.amount.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        let goalId = draft.goalId.isEmpty ? (currentGoal?.id ?? "") : draft.goalId
+        let ok = addRecord(type: draft.type,
+                           amount: amt,
+                           note: draft.note,
+                           category: draft.category,
+                           goalId: goalId,
+                           dateStr: DayDate.string(from: draft.date))
+        if ok { resetDraft() }
+        return ok
+    }
+
+    func updateRecord(_ rec: LedgerRecord) {
+        guard let idx = state.records.firstIndex(where: { $0.id == rec.id }) else { return }
+        var s = state
+        s.records[idx] = rec
+        state = s
+        showToast("已保存")
+    }
+
+    func deleteRecord(_ id: String) {
+        guard let idx = state.records.firstIndex(where: { $0.id == id }) else { return }
+        var s = state
+        let rec = s.records.remove(at: idx)
+        state = s
+        showToast("已删除 1 条记录", actionLabel: "撤回", duration: 5.0) { [weak self] in
+            guard let self else { return }
+            var cur = self.state
+            let pos = min(max(0, idx), cur.records.count)
+            cur.records.insert(rec, at: pos)
+            self.state = cur
+            self.showToast("已恢复")
+        }
+    }
+
+    // MARK: - Goals
+
+    func createGoal(name: String, emoji: String, target: Double, deadline: String, initial: Double) {
+        let cleanName = String((name.isEmpty ? "存钱目标" : name).prefix(20))
+        let g = Goal(id: UUID().uuidString,
+                     name: cleanName,
+                     emoji: emoji.isEmpty ? "🌱" : emoji,
+                     target: Money.round2(target),
+                     deadline: DayDate.isValid(deadline) ? deadline : "",
+                     initial: max(0, Money.round2(initial)),
+                     createdAt: DayDate.nowMs(),
+                     archived: false)
+        var s = state
+        s.goals.append(g)
+        s.activeGoalId = g.id
+        state = s
+        draft.goalId = g.id
+        showToast("目标已创建")
+    }
+
+    func updateGoal(_ g: Goal) {
+        guard let idx = state.goals.firstIndex(where: { $0.id == g.id }) else { return }
+        let before = saved(for: state.goals[idx])
+        var s = state
+        s.goals[idx] = g
+        state = s
+        showToast("目标已更新")
+        let after = saved(for: g)
+        if before < g.target && after >= g.target {
+            celebrate(g.name)
+        }
+    }
+
+    func archiveGoal(_ id: String) {
+        guard let idx = state.goals.firstIndex(where: { $0.id == id }) else { return }
+        let name = state.goals[idx].name
+        var s = state
+        s.goals[idx].archived = true
+        if s.activeGoalId == id {
+            s.activeGoalId = s.goals.first(where: { !$0.archived })?.id ?? ""
+        }
+        state = s
+        draft.goalId = s.activeGoalId
+        showToast("已归档「\(name)」")
+    }
+
+    func unarchiveGoal(_ id: String) {
+        guard let idx = state.goals.firstIndex(where: { $0.id == id }) else { return }
+        let name = state.goals[idx].name
+        var s = state
+        s.goals[idx].archived = false
+        if s.activeGoalId.isEmpty { s.activeGoalId = id }
+        state = s
+        if draft.goalId.isEmpty { draft.goalId = s.activeGoalId }
+        showToast("已恢复「\(name)」")
+    }
+
+    func deleteGoal(_ id: String) {
+        guard let idx = state.goals.firstIndex(where: { $0.id == id }) else { return }
+        let name = state.goals[idx].name
+        var s = state
+        s.goals.remove(at: idx)
+        let before = s.records.count
+        s.records.removeAll { $0.goalId == id }
+        let removed = before - s.records.count
+        if s.activeGoalId == id {
+            s.activeGoalId = s.goals.first(where: { !$0.archived })?.id ?? s.goals.first?.id ?? ""
+        }
+        state = s
+        draft.goalId = s.activeGoalId
+        showToast("已删除「\(name)」和 \(removed) 条记录")
+    }
+
+    func resetGoalProgress(_ id: String) {
+        guard let idx = state.goals.firstIndex(where: { $0.id == id }) else { return }
+        let name = state.goals[idx].name
+        var s = state
+        s.goals[idx].initial = 0
+        s.records.removeAll { $0.goalId == id }
+        state = s
+        showToast("已重置「\(name)」")
+    }
+
+    func recordCount(forGoal id: String) -> Int {
+        state.records.filter { $0.goalId == id }.count
+    }
+
+    // MARK: - Quick presets
+
+    func saveQuickAmounts(_ values: [Double]) {
+        let vals = values.map { Money.round2($0) }.filter { $0.isFinite && $0 > 0 }
+        guard !vals.isEmpty else {
+            showToast("至少填一个大于 0 的金额")
+            return
+        }
+        var s = state
+        s.settings.quick = Array(vals.prefix(6))
+        state = s
+        showToast("快捷金额已保存")
+    }
+
+    // MARK: - Challenges
+
+    var weeksDone: [Int] {
+        state.challenges.w52.done.keys.compactMap { Int($0) }.filter { (1...52).contains($0) }.sorted()
+    }
+
+    var w52Total: Double {
+        Double(weeksDone.reduce(0) { $0 + $1 * 10 })
+    }
+
+    var daysDone: [Int] {
+        state.challenges.d365.done.keys.compactMap { Int($0) }.filter { (1...365).contains($0) }.sorted()
+    }
+
+    var d365Total: Double {
+        Double(daysDone.reduce(0, +))
+    }
+
+    var todayPick: Int? {
+        state.challenges.d365.picks[DayDate.todayStr()]
+    }
+
+    func isDayDone(_ n: Int) -> Bool {
+        state.challenges.d365.done[String(n)] != nil
+    }
+
+    func isWeekDone(_ w: Int) -> Bool {
+        state.challenges.w52.done[String(w)] != nil
+    }
+
+    func setAutoRecordChallenge(_ on: Bool) {
+        var s = state
+        s.settings.autoRecordChallenge = on
+        state = s
+        showToast(on ? "打卡会自动记入账本" : "打卡不再自动记账")
+    }
+
+    func toggleWeek(_ w: Int) {
+        guard (1...52).contains(w) else { return }
+        let key = String(w)
+        var s = state
+        if let rid = s.challenges.w52.done[key] {
+            if !rid.isEmpty { s.records.removeAll { $0.id == rid } }
+            s.challenges.w52.done.removeValue(forKey: key)
+            state = s
+            showToast("已取消第 \(w) 周")
+            return
+        }
+        var rid = ""
+        if s.settings.autoRecordChallenge, let g = currentGoal(in: s) {
+            let newId = UUID().uuidString
+            rid = newId
+            s.records.append(LedgerRecord(id: newId,
+                                          type: "in",
+                                          amount: Double(w * 10),
+                                          note: "52周存钱 · 第\(w)周",
+                                          category: "挑战打卡",
+                                          goalId: g.id,
+                                          date: DayDate.todayStr(),
+                                          at: DayDate.nowMs()))
+        }
+        s.challenges.w52.done[key] = rid
+        state = s
+        showToast("第 \(w) 周 ¥\(w * 10) 已打卡" + (rid.isEmpty ? "" : "，已记入账本"))
+    }
+
+    func toggle365(_ n: Int) {
+        guard (1...365).contains(n) else { return }
+        let key = String(n)
+        var s = state
+        if let rid = s.challenges.d365.done[key] {
+            if !rid.isEmpty { s.records.removeAll { $0.id == rid } }
+            s.challenges.d365.done.removeValue(forKey: key)
+            state = s
+            showToast("已取消 #\(n)")
+            return
+        }
+        var rid = ""
+        if s.settings.autoRecordChallenge, let g = currentGoal(in: s) {
+            let newId = UUID().uuidString
+            rid = newId
+            s.records.append(LedgerRecord(id: newId,
+                                          type: "in",
+                                          amount: Double(n),
+                                          note: "365天存钱 · #\(n)",
+                                          category: "挑战打卡",
+                                          goalId: g.id,
+                                          date: DayDate.todayStr(),
+                                          at: DayDate.nowMs()))
+        }
+        s.challenges.d365.done[key] = rid
+        let today = DayDate.todayStr()
+        if s.challenges.d365.picks[today] == n {
+            s.challenges.d365.picks.removeValue(forKey: today)
+        }
+        state = s
+        showToast("#\(n) · ¥\(n) 已存下" + (rid.isEmpty ? "" : "，已记入账本"))
+    }
+
+    func pick365() {
+        let range = state.challenges.d365.range
+        let lo = range.first ?? 1
+        let hi = range.last ?? 365
+        var pool: [Int] = []
+        if lo <= hi {
+            for i in lo...hi where state.challenges.d365.done[String(i)] == nil {
+                pool.append(i)
+            }
+        }
+        guard let n = pool.randomElement() else {
+            showToast("这个范围已经全部存完 🎉")
+            return
+        }
+        var s = state
+        s.challenges.d365.picks[DayDate.todayStr()] = n
+        state = s
+        showToast("今天抽到 ¥\(n)")
+    }
+
+    func apply365Range(lo rawLo: Int, hi rawHi: Int) {
+        var lo = min(365, max(1, rawLo))
+        var hi = min(365, max(1, rawHi))
+        if lo > hi { swap(&lo, &hi) }
+        var s = state
+        s.challenges.d365.range = [lo, hi]
+        state = s
+        showToast("抽取范围已改为 \(lo)–\(hi)")
+    }
+
+    func resetChallenge52() {
+        var s = state
+        s.challenges.w52.done = [:]
+        state = s
+        showToast("已重置挑战")
+    }
+
+    func resetChallenge365() {
+        var s = state
+        s.challenges.d365.done = [:]
+        s.challenges.d365.picks = [:]
+        state = s
+        showToast("已重置挑战")
+    }
+
+    // MARK: - Toast & celebration
+
+    func showToast(_ text: String, actionLabel: String? = nil, duration: Double = 1.8, action: (() -> Void)? = nil) {
+        toastTask?.cancel()
+        toastAction = action
+        let msg = ToastMessage(text: text, actionLabel: actionLabel, duration: duration)
+        toast = msg
+        let ns = UInt64(max(0.2, duration) * 1_000_000_000)
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: ns)
+            guard !Task.isCancelled, let self else { return }
+            if self.toast?.id == msg.id {
+                self.toast = nil
+                self.toastAction = nil
+            }
+        }
+    }
+
+    func performToastAction() {
+        let action = toastAction
+        toastTask?.cancel()
+        toast = nil
+        toastAction = nil
+        action?()
+    }
+
+    func dismissToast() {
+        toastTask?.cancel()
+        toast = nil
+        toastAction = nil
+    }
+
+    func celebrate(_ name: String) {
+        celebrationTask?.cancel()
+        celebrating = name
+        showToast("🎉 「\(name)」达成啦")
+        celebrationTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.celebrating = nil
+        }
+    }
+
+    // MARK: - Export / Import / Clear
+
+    func stateDictionary() -> [String: Any] {
+        guard let data = try? JSONEncoder().encode(state),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [:]
+        }
+        return obj
+    }
+
+    func makeExportJSON() -> Data? {
+        let payload: [String: Any] = [
+            "app": "saving-ledger",
+            "version": 2,
+            "exportedAt": ISO8601DateFormatter().string(from: Date()),
+            "data": stateDictionary()
+        ]
+        return try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    func makeCSV() -> String {
+        let rows = state.records.sorted { a, b in
+            a.date != b.date ? a.date < b.date : a.at < b.at
+        }
+        var lines = ["日期,类型,金额,分类,目标,备注"]
+        for r in rows {
+            let typeText = r.isOut ? "取出" : "存入"
+            let cells = [r.date, typeText, Money.plain(r.amount), r.category, goalName(r.goalId), r.note]
+            lines.append(cells.map(Store.csvCell).joined(separator: ","))
+        }
+        return "\u{FEFF}" + lines.joined(separator: "\r\n")
+    }
+
+    static func csvCell(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
+    }
+
+    func parseImport(data: Data) -> Result<LedgerStateV2, ImportError> {
+        guard let any = try? JSONSerialization.jsonObject(with: data) else {
+            return .failure(.invalidJSON)
+        }
+        let root = any as? [String: Any]
+        let rawAny: Any
+        if let wrapped = root?["data"], wrapped is [String: Any] {
+            rawAny = wrapped
+        } else {
+            rawAny = any
+        }
+        guard let raw = rawAny as? [String: Any] else {
+            return .failure(.badFormat)
+        }
+        let st: LedgerStateV2
+        if !(raw["goals"] is [Any]), raw["goal"] is [String: Any], raw["records"] is [Any] {
+            // Web v1 shape {goal: {...}, records: [...]}
+            st = LedgerStateV2.migrateWebV1(raw)
+        } else if !(raw["goals"] is [Any]), raw["goalName"] != nil, raw["records"] is [Any] {
+            // Legacy iOS v1 JSON shape
+            st = LedgerStateV2.migrateIOSV1JSON(raw)
+        } else {
+            guard raw["goals"] is [Any], raw["records"] is [Any] else {
+                return .failure(.badFormat)
+            }
+            guard let normalized = LedgerStateV2.normalize(raw) else {
+                return .failure(.badFormat)
+            }
+            st = normalized
+        }
+        if st.goals.isEmpty && st.records.isEmpty {
+            return .failure(.empty)
+        }
+        return .success(st)
+    }
+
+    func confirmImport(_ st: LedgerStateV2) {
+        if let prev = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(prev, forKey: Store.preimportKey)
+        }
+        state = st
+        resetDraft()
+        pendingImport = nil
+        showToast("已导入 \(st.records.count) 笔记录")
+    }
+
+    func clearAllData() {
+        if let prev = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(prev, forKey: Store.beforeClearKey)
+        }
+        state = LedgerStateV2.defaultState()
+        resetDraft()
+        pendingImport = nil
+        showToast("已清空，重新开始")
+    }
+
+    var appVersionText: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "2"
+        return "v\(short) (\(build))"
     }
 }
