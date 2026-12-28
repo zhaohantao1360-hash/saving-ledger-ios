@@ -795,19 +795,31 @@ struct ExpenseStatsView: View {
 
     private func needDescription(_ a: ExpenseAnalysis) -> String {
         if a.needAmount <= 0 { return "这个周期没有刚需支出。" }
-        let cats = a.needCats.prefix(3).map { $0.name + " " + Money.s($0.amount) }.joined(separator: "、")
-        return "属于硬性支出，保持稳定就好。主要花在：" + cats + "。"
+        var parts: [String] = []
+        for c in a.needCats.prefix(3) {
+            let amountText = Money.s(c.amount)
+            parts.append(c.name + " " + amountText)
+        }
+        return "属于硬性支出，保持稳定就好。主要花在：" + parts.joined(separator: "、") + "。"
     }
 
     private func flexDescription(_ a: ExpenseAnalysis) -> String {
         if a.flexAmount <= 0 { return "这个周期没有弹性支出。" }
-        var text = "占比最高：" + a.flexCats.prefix(2).map { $0.name + " " + Money.s($0.amount) + "（" + pctText($0.pct) + "）" }.joined(separator: "、") + "。"
+        var parts: [String] = []
+        for c in a.flexCats.prefix(2) {
+            let amountText = Money.s(c.amount)
+            let pctString = pctText(c.pct)
+            parts.append(c.name + " " + amountText + "（" + pctString + "）")
+        }
+        var text = "占比最高：" + parts.joined(separator: "、") + "。"
         if !a.flexFrequent.isEmpty {
-            let parts = a.flexFrequent.map { f -> String in
-                let name = f.isNote ? "「" + f.name + "」" : f.name
-                return name + "记了 \(f.count) 次，共 " + Money.s(f.total)
+            let freqParts: [String] = a.flexFrequent.map { f -> String in
+                let name: String = f.isNote ? "「" + f.name + "」" : f.name
+                let countText = String(f.count)
+                let totalText = Money.s(f.total)
+                return name + "记了 " + countText + " 次，共 " + totalText
             }
-            text += " 高频：" + parts.joined(separator: "；") + "，可以考虑按周定额或换更省的替代。"
+            text += " 高频：" + freqParts.joined(separator: "；") + "，可以考虑按周定额或换更省的替代。"
         }
         return text
     }
