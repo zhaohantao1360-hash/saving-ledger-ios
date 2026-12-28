@@ -426,60 +426,47 @@ struct ExpenseStatsView: View {
 
     // MARK: Stats grid
 
-    @ViewBuilder
-    private var statsGrid: some View {
-        if isRegular {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
-                statCards
-                budgetCard
-            }
-        } else {
-            VStack(spacing: 12) {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    statCards
-                }
-                budgetCard
-            }
-        }
-    }
+    private var cmpInfo: (diff: Double, pct: Double?, hasPrev: Bool) { compare(cur: curTotal, prev: prevTotal) }
+    private var periodSavingsNet: Double { savingsNet(period.start, period.end) }
+    private var recentMaxBucket: ExpenseBucket? { buckets.max { $0.total < $1.total } }
+    private var recentWithData: Int { buckets.filter { $0.total > 0 }.count }
+    private var recentTotalExpense: Double { Money.round2(buckets.reduce(0) { $0 + $1.total }) }
+    private var recentCountExpense: Int { buckets.reduce(0) { $0 + $1.count } }
+    private var recentAvgExpense: Double { Money.round2(recentTotalExpense / Double(max(1, buckets.count))) }
+    private var diffNetExpense: Double { Money.round2(periodSavingsNet - curTotal) }
 
-    @ViewBuilder
-    private var statCards: some View {
-        if range == "current" {
-            let cmp = compare(cur: curTotal, prev: prevTotal)
-            StatCard(title: periodWord + "支出",
-                     value: Money.s(curTotal),
-                     caption: "共 \(curCount) 笔 · 日均 " + Money.s(dailyAvg))
-            StatCard(title: "较" + prevWord,
-                     value: cmp.hasPrev ? ((cmp.diff > 0 ? "+" : "") + Money.s(cmp.diff)) : "—",
-                     caption: cmpCaption(cmp),
-                     highlight: false)
-            let net = savingsNet(period.start, period.end)
-            let diffNet = Money.round2(net - curTotal)
-            StatCard(title: "同期存钱净额",
-                     value: Money.s(net),
-                     caption: "花出 " + Money.s(curTotal) + " · " + (diffNet >= 0 ? "存多于花 " : "花多于存 ") + Money.s(abs(diffNet)))
-            StatCard(title: "支出笔数",
-                     value: "\(curCount) 笔",
-                     caption: periodWord + "累计" + (analysis.hasData ? " · 可省 " + Money.s(analysis.wantAmount) : ""))
-        } else {
-            let maxB = buckets.max { $0.total < $1.total }
-            let withData = buckets.filter { $0.total > 0 }.count
-            let recentTotal = Money.round2(buckets.reduce(0) { $0 + $1.total })
-            let recentCount = buckets.reduce(0) { $0 + $1.count }
-            let recentAvg = Money.round2(recentTotal / Double(max(1, buckets.count)))
-            StatCard(title: "近 6 " + unitName + "支出",
-                     value: Money.s(recentTotal),
-                     caption: "共 \(recentCount) 笔 · " + unitName + "均 " + Money.s(recentAvg))
-            StatCard(title: "最高一" + unitName,
-                     value: Money.s(maxB?.total ?? 0),
-                     caption: (maxB?.label ?? "—") + ((maxB?.isCurrent ?? false) ? " · 本" + unitName : ""))
-            StatCard(title: "有支出的" + unitName + "数",
-                     value: "\(withData) / \(buckets.count)",
-                     caption: "近 6 " + unitName + "里")
-            StatCard(title: periodWord + "支出",
-                     value: Money.s(curTotal),
-                     caption: "共 \(curCount) 笔 · 日均 " + Money.s(dailyAvg))
+    private var statsGrid: some View {
+        VStack(spacing: 12) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                if range == "current" {
+                    StatCard(title: periodWord + "支出",
+                             value: Money.s(curTotal),
+                             caption: "共 \(curCount) 笔 · 日均 " + Money.s(dailyAvg))
+                    StatCard(title: "较" + prevWord,
+                             value: cmpInfo.hasPrev ? ((cmpInfo.diff > 0 ? "+" : "") + Money.s(cmpInfo.diff)) : "—",
+                             caption: cmpCaption(cmpInfo))
+                    StatCard(title: "同期存钱净额",
+                             value: Money.s(periodSavingsNet),
+                             caption: "花出 " + Money.s(curTotal) + " · " + (diffNetExpense >= 0 ? "存多于花 " : "花多于存 ") + Money.s(abs(diffNetExpense)))
+                    StatCard(title: "支出笔数",
+                             value: "\(curCount) 笔",
+                             caption: periodWord + "累计" + (analysis.hasData ? " · 可省 " + Money.s(analysis.wantAmount) : ""))
+                } else {
+                    StatCard(title: "近 6 " + unitName + "支出",
+                             value: Money.s(recentTotalExpense),
+                             caption: "共 \(recentCountExpense) 笔 · " + unitName + "均 " + Money.s(recentAvgExpense))
+                    StatCard(title: "最高一" + unitName,
+                             value: Money.s(recentMaxBucket?.total ?? 0),
+                             caption: (recentMaxBucket?.label ?? "—") + ((recentMaxBucket?.isCurrent ?? false) ? " · 本" + unitName : ""))
+                    StatCard(title: "有支出的" + unitName + "数",
+                             value: "\(recentWithData) / \(buckets.count)",
+                             caption: "近 6 " + unitName + "里")
+                    StatCard(title: periodWord + "支出",
+                             value: Money.s(curTotal),
+                             caption: "共 \(curCount) 笔 · 日均 " + Money.s(dailyAvg))
+                }
+            }
+            budgetCard
         }
     }
 

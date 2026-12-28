@@ -193,7 +193,9 @@ struct StatCard: View {
             Text(caption)
                 .font(.caption2)
                 .foregroundStyle(Theme.subtext)
-                .lineLimit(1)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .card(padding: 14)
     }
