@@ -300,10 +300,10 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.subtext)
 
             backupRow(title: "导出 JSON 备份",
-                      subtitle: "目标、流水、挑战进度全都在里面，和网页版 v2 格式互通",
+                      subtitle: "目标、流水、挑战、定投计划和冷静池全都在里面，和网页版 v2.1 格式互通",
                       action: exportJSON)
             backupRow(title: "导入 JSON 备份",
-                      subtitle: "支持本 App、网页版 v2 和旧版 v1 备份；先校验，再让你确认覆盖",
+                      subtitle: "支持本 App、网页版 v2.1 / v2 和旧版 v1 备份；先校验，再让你确认覆盖",
                       action: { showImporter = true })
             backupRow(title: "导出 CSV 表格",
                       subtitle: "带 UTF-8 BOM，Excel 打开中文不乱码",
@@ -421,7 +421,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             kvRow("版本", store.appVersionText)
             kvRow("存储位置", "本机（UserDefaults）")
-            kvRow("内容", "\(store.state.records.count) 笔记录 · \(store.state.goals.count) 个目标")
+            kvRow("内容", "\(store.state.records.count) 笔记录 · \(store.state.goals.count) 个目标 · \(store.state.recurringPlans.count) 个定投")
             kvRow("最早记录", store.firstRecordDateText)
 
             Button {
@@ -485,7 +485,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             kvRow("版本", "存钱小账本 " + store.appVersionText)
             kvRow("设备", "iPhone + iPad 通用 · iOS 16.0+")
-            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
+            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.1 新增：周期定投计划（到日子一键确认存入）、24 小时冷静池（想买先放一放）、目标小里程碑进度。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
                 .font(.caption)
                 .foregroundStyle(Theme.subtext)
                 .fixedSize(horizontal: false, vertical: true)
@@ -603,6 +603,12 @@ struct ImportConfirmView: View {
                         kv("合计已存", Money.s(totalSaved))
                         kv("时间范围", dateRange)
                         kv("挑战打卡", "52 周 \(st.challenges.w52.done.count) 项 · 365 天 \(st.challenges.d365.done.count) 项")
+                        if !st.recurringPlans.isEmpty {
+                            kv("定投计划", "\(st.recurringPlans.count) 个")
+                        }
+                        if !st.cooldownItems.isEmpty {
+                            kv("冷静池", "\(st.cooldownItems.count) 条")
+                        }
                     }
                     .card()
 

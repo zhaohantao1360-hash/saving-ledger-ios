@@ -24,19 +24,38 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+enum ChallengeSection: String, CaseIterable, Identifiable {
+    case challenge, plans, cooldown
+
+    var id: String { rawValue }
+
+    var shortTitle: String {
+        switch self {
+        case .challenge: return "挑战"
+        case .plans: return "定投计划"
+        case .cooldown: return "冷静池"
+        }
+    }
+}
+
+final class AppRouter: ObservableObject {
+    @Published var tab: AppTab = .home
+    @Published var challengeSection: ChallengeSection = .challenge
+}
+
 struct ContentView: View {
     @StateObject private var store = Store()
+    @StateObject private var router = AppRouter()
     @Environment(\.horizontalSizeClass) private var hSize
-    @State private var tab: AppTab = .home
 
     private var isRegular: Bool { hSize == .regular }
 
     var body: some View {
         ZStack {
             if isRegular {
-                RegularRootView(tab: $tab)
+                RegularRootView(tab: $router.tab)
             } else {
-                CompactRootView(tab: $tab)
+                CompactRootView(tab: $router.tab)
             }
             VStack {
                 Spacer()
@@ -45,6 +64,7 @@ struct ContentView: View {
             CelebrationHost()
         }
         .environmentObject(store)
+        .environmentObject(router)
         .tint(Theme.mint)
         .preferredColorScheme(.dark)
     }
@@ -116,7 +136,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2 · iPhone + iPad 通用")
+                Text("v2.1 · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }

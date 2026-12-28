@@ -2,12 +2,16 @@ import SwiftUI
 
 struct ChallengeView: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var router: AppRouter
     @Environment(\.horizontalSizeClass) private var hSize
 
     @State private var loText = "1"
     @State private var hiText = "365"
     @State private var showReset52 = false
     @State private var showReset365 = false
+    @State private var showNewPlan = false
+    @State private var editPlan: RecurringPlan?
+    @State private var deletePlanTarget: RecurringPlan?
     @FocusState private var rangeFocus: RangeField?
 
     enum RangeField { case lo, hi }
@@ -17,27 +21,21 @@ struct ChallengeView: View {
     private var w52Remaining: Double { max(0, 13780 - store.w52Total) }
     private var d365Remaining: Double { max(0, 66795 - store.d365Total) }
 
+    private var deletePlanBinding: Binding<Bool> {
+        Binding(get: { deletePlanTarget != nil }, set: { if !$0 { deletePlanTarget = nil } })
+    }
+
     var body: some View {
         ScrollView {
-            Group {
-                if isRegular {
-                    HStack(alignment: .top, spacing: 18) {
-                        VStack(spacing: 14) {
-                            week52Card
-                            methodsCard
-                        }
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        VStack(spacing: 14) {
-                            day365Card
-                        }
-                        .frame(maxWidth: .infinity, alignment: .top)
-                    }
-                } else {
-                    VStack(spacing: 14) {
-                        week52Card
-                        day365Card
-                        methodsCard
-                    }
+            VStack(spacing: 14) {
+                sectionPicker
+                switch router.challengeSection {
+                case .challenge:
+                    challengeContent
+                case .plans:
+                    PlansSectionView(showNewPlan: $showNewPlan, editPlan: $editPlan, deletePlanTarget: $deletePlanTarget)
+                case .cooldown:
+                    CooldownSectionView()
                 }
             }
             .frame(maxWidth: 1120)
@@ -56,6 +54,95 @@ struct ChallengeView: View {
         .onAppear { syncRangeTexts() }
         .onChange(of: store.state.challenges.d365.range) { _ in
             syncRangeTexts()
+        }
+        .sheet(isPresented: $showNewPlan) {
+            PlanEditorView(plan: nil)
+        }
+        .sheet(item: $editPlan) { p in
+            PlanEditorView(plan: p)
+        }
+        .alert("删除定投计划", isPresented: deletePlanBinding, presenting: deletePlanTarget) { p in
+            Button("取消", role: .cancel) { deletePlanTarget = nil }
+            Button("删除", role: .destructive) {
+                store.deletePlan(p.id)
+                deletePlanTarget = nil
+            }
+        } message: { p in
+            Text("删除「\(p.title)」后不会再提醒。已经确认记下的存入记录会保留。")
+        }
+    }
+
+    // MARK: Section picker (挑战 / 定投计划 / 冷静池)
+
+    private var sectionPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(ChallengeSection.allCases) { sec in
+                let on = router.challengeSection == sec
+                Button {
+                    router.challengeSection = sec
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(sec.shortTitle)
+                            .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                        if let n = badgeCount(sec), n > 0 {
+                            Text("\(n)")
+                                .font(.system(size: 10, weight: .bold))
+                                .monospacedDigit()
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Theme.gold.opacity(0.22), in: Capsule())
+                                .foregroundStyle(Theme.gold)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(on ? Theme.mint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(on ? Theme.mint.opacity(0.4) : Color.clear, lineWidth: 1)
+                    )
+                    .foregroundStyle(on ? Theme.mint : Theme.subtext)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.stroke, lineWidth: 1)
+        )
+    }
+
+    private func badgeCount(_ sec: ChallengeSection) -> Int? {
+        switch sec {
+        case .challenge: return nil
+        case .plans: return store.duePlans.count
+        case .cooldown: return store.activeCooldownItems.count
+        }
+    }
+
+    @ViewBuilder
+    private var challengeContent: some View {
+        if isRegular {
+            HStack(alignment: .top, spacing: 18) {
+                VStack(spacing: 14) {
+                    week52Card
+                    methodsCard
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+                VStack(spacing: 14) {
+                    day365Card
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        } else {
+            VStack(spacing: 14) {
+                week52Card
+                day365Card
+                methodsCard
+            }
         }
     }
 

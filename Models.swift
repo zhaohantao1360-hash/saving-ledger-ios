@@ -52,6 +52,38 @@ struct LedgerMeta: Codable, Equatable {
     var migratedAt: String?
 }
 
+// MARK: - v2.1 models (same JSON field names as saving-ledger-web v2.1)
+
+struct RecurringPlan: Codable, Identifiable, Equatable {
+    var id: String
+    var goalId: String
+    var title: String
+    var amount: Double
+    var frequency: String       // "weekly" | "monthly"
+    var dayOfWeek: Int?         // 1 = 周一 … 7 = 周日（weekly 使用）
+    var dayOfMonth: Int?        // 1…28（monthly 使用）
+    var category: String?       // 缺省用「工资结余」
+    var enabled: Bool
+    var lastConfirmedPeriod: String? // 如 "2026-W53" 或 "2026-12"
+    var createdAt: String        // ISO8601
+}
+
+struct CooldownItem: Codable, Identifiable, Equatable {
+    var id: String
+    var title: String
+    var amount: Double
+    var goalId: String?          // nil = 转存到当前选中目标
+    var hours: Int               // 12 / 24 / 72
+    var createdAt: String        // ISO8601
+    var expiresAt: String        // ISO8601
+    var status: String           // "active" | "saved" | "bought"
+    var resolvedAt: String?      // ISO8601
+
+    var isActive: Bool { status == "active" }
+    var isSaved: Bool { status == "saved" }
+    var isBought: Bool { status == "bought" }
+}
+
 struct LedgerStateV2: Codable, Equatable {
     var version: Int
     var goals: [Goal]
@@ -60,6 +92,41 @@ struct LedgerStateV2: Codable, Equatable {
     var settings: LedgerSettings
     var challenges: Challenges
     var meta: LedgerMeta
+    var recurringPlans: [RecurringPlan]
+    var cooldownItems: [CooldownItem]
+
+    enum CodingKeys: String, CodingKey {
+        case version, goals, activeGoalId, records, settings, challenges, meta, recurringPlans, cooldownItems
+    }
+
+    init(version: Int, goals: [Goal], activeGoalId: String, records: [LedgerRecord], settings: LedgerSettings, challenges: Challenges, meta: LedgerMeta, recurringPlans: [RecurringPlan] = [], cooldownItems: [CooldownItem] = []) {
+        self.version = version
+        self.goals = goals
+        self.activeGoalId = activeGoalId
+        self.records = records
+        self.settings = settings
+        self.challenges = challenges
+        self.meta = meta
+        self.recurringPlans = recurringPlans
+        self.cooldownItems = cooldownItems
+    }
+
+    /// v2.0 backups lack the v2.1 arrays — decode them as empty instead of failing.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 2
+        goals = try c.decodeIfPresent([Goal].self, forKey: .goals) ?? []
+        activeGoalId = try c.decodeIfPresent(String.self, forKey: .activeGoalId) ?? ""
+        records = try c.decodeIfPresent([LedgerRecord].self, forKey: .records) ?? []
+        settings = try c.decodeIfPresent(LedgerSettings.self, forKey: .settings) ?? LedgerSettings(quick: [10, 50, 100, 500], autoRecordChallenge: true)
+        challenges = try c.decodeIfPresent(Challenges.self, forKey: .challenges) ?? Challenges(
+            w52: Challenge52(done: [:]),
+            d365: Challenge365(done: [:], picks: [:], range: [1, 365])
+        )
+        meta = try c.decodeIfPresent(LedgerMeta.self, forKey: .meta) ?? LedgerMeta(createdAt: Date().timeIntervalSince1970 * 1000, migratedFromV1: nil, migratedAt: nil)
+        recurringPlans = try c.decodeIfPresent([RecurringPlan].self, forKey: .recurringPlans) ?? []
+        cooldownItems = try c.decodeIfPresent([CooldownItem].self, forKey: .cooldownItems) ?? []
+    }
 
     static func defaultState() -> LedgerStateV2 {
         let g = Goal(id: UUID().uuidString,
@@ -120,6 +187,35 @@ extension LedgerStateV2 {
         if let s = any as? String, !s.isEmpty { return s }
         if let n = any as? NSNumber { return n.stringValue }
         return fallback
+    }
+
+    static func optionalStringValue(_ any: Any?) -> String? {
+        if let s = any as? String {
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        }
+        if let n = any as? NSNumber { return n.stringValue }
+        return nil
+    }
+
+    /// Keeps valid date strings (ISO8601 or YYYY-MM-DD) as-is; converts ms timestamps to ISO8601; falls back to now.
+    static func tidyDateStr(_ any: Any?) -> String {
+        if let s = any as? String {
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty, ISODate.parse(t) != nil { return t }
+        }
+        if let raw = any, !(raw is Bool), let n = raw as? NSNumber, n.doubleValue > 0 {
+            return ISODate.string(from: Date(timeIntervalSince1970: n.doubleValue / 1000))
+        }
+        return ISODate.nowString()
+    }
+
+    static func normalizedInt(_ any: Any?, lo: Int, hi: Int, fallback: Int) -> Int {
+        if any == nil || any is NSNull { return fallback }
+        let raw = doubleValue(any)
+        if !raw.isFinite { return fallback }
+        let clamped = min(Double(hi), max(Double(lo), raw))
+        return Int(clamped.rounded())
     }
 
     /// Normalize an arbitrary v2 JSON object (raw state or web export payload's `data`).
@@ -259,6 +355,91 @@ extension LedgerStateV2 {
                               migratedFromV1: metaObj["migratedFromV1"] as? Bool,
                               migratedAt: metaObj["migratedAt"] as? String)
 
+        // Recurring plans (v2.1; missing in v2.0 backups → empty)
+        let plansRaw = (root["recurringPlans"] as? [Any]) ?? []
+        var recurringPlans: [RecurringPlan] = []
+        var seenPlan = Set<String>()
+        for anyP in plansRaw {
+            guard let p = anyP as? [String: Any] else { continue }
+            var amount = Money.round2(abs(doubleValue(p["amount"])))
+            if !amount.isFinite { amount = 0 }
+            guard amount > 0 else { continue }
+            let freq = (p["frequency"] as? String) == "monthly" ? "monthly" : "weekly"
+            let rawTitle = ((p["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = String((rawTitle.isEmpty ? "定投计划" : rawTitle).prefix(20))
+            let gidRaw = (p["goalId"] as? String) ?? ""
+            let gid = goalIds.contains(gidRaw) ? gidRaw : fallbackGoal
+            let rawCat = ((p["category"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let category = String((rawCat.isEmpty ? "工资结余" : rawCat).prefix(20))
+            var enabled = true
+            if let rawEnabled = p["enabled"], !(rawEnabled is NSNull) {
+                enabled = boolValue(rawEnabled)
+            }
+            let lastPeriod = optionalStringValue(p["lastConfirmedPeriod"])
+            let created = tidyDateStr(p["createdAt"])
+            var pid = stringValue(p["id"], fallback: UUID().uuidString)
+            while pid.isEmpty || seenPlan.contains(pid) { pid = UUID().uuidString }
+            seenPlan.insert(pid)
+            var dayOfWeek: Int? = nil
+            var dayOfMonth: Int? = nil
+            if freq == "monthly" {
+                dayOfMonth = normalizedInt(p["dayOfMonth"], lo: 1, hi: 28, fallback: 1)
+            } else {
+                dayOfWeek = normalizedInt(p["dayOfWeek"], lo: 1, hi: 7, fallback: 5)
+            }
+            recurringPlans.append(RecurringPlan(id: pid, goalId: gid, title: title, amount: amount, frequency: freq,
+                                                dayOfWeek: dayOfWeek, dayOfMonth: dayOfMonth, category: category,
+                                                enabled: enabled, lastConfirmedPeriod: lastPeriod, createdAt: created))
+        }
+
+        // Cooldown items (v2.1; missing in v2.0 backups → empty)
+        let coolRaw = (root["cooldownItems"] as? [Any]) ?? []
+        var cooldownItems: [CooldownItem] = []
+        var seenCool = Set<String>()
+        for anyC in coolRaw {
+            guard let c = anyC as? [String: Any] else { continue }
+            var amount = Money.round2(abs(doubleValue(c["amount"])))
+            if !amount.isFinite { amount = 0 }
+            guard amount > 0 else { continue }
+            let rawHours = doubleValue(c["hours"])
+            var hours = 24
+            if rawHours.isFinite && rawHours > 0 {
+                let rounded = rawHours.rounded()
+                if rounded >= 1 { hours = Int(min(720, rounded)) }
+            }
+            let statusRaw = (c["status"] as? String) ?? "active"
+            let status = (statusRaw == "saved" || statusRaw == "bought") ? statusRaw : "active"
+            let created = tidyDateStr(c["createdAt"])
+            var expires = ""
+            if let s = c["expiresAt"] as? String, ISODate.parse(s) != nil {
+                expires = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if let raw = c["expiresAt"], !(raw is Bool), let n = raw as? NSNumber, n.doubleValue > 0 {
+                expires = ISODate.string(from: Date(timeIntervalSince1970: n.doubleValue / 1000))
+            } else {
+                let base = ISODate.parse(created) ?? Date()
+                expires = ISODate.string(from: base.addingTimeInterval(Double(hours) * 3600))
+            }
+            let rawTitle = ((c["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = String((rawTitle.isEmpty ? "想买的东西" : rawTitle).prefix(20))
+            let gidRaw = optionalStringValue(c["goalId"]) ?? ""
+            let gid: String? = goalIds.contains(gidRaw) ? gidRaw : nil
+            var resolved: String? = nil
+            if status != "active" {
+                if let s = c["resolvedAt"] as? String, ISODate.parse(s) != nil {
+                    resolved = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if let raw = c["resolvedAt"], !(raw is Bool), let n = raw as? NSNumber, n.doubleValue > 0 {
+                    resolved = ISODate.string(from: Date(timeIntervalSince1970: n.doubleValue / 1000))
+                } else {
+                    resolved = ISODate.nowString()
+                }
+            }
+            var cid = stringValue(c["id"], fallback: UUID().uuidString)
+            while cid.isEmpty || seenCool.contains(cid) { cid = UUID().uuidString }
+            seenCool.insert(cid)
+            cooldownItems.append(CooldownItem(id: cid, title: title, amount: amount, goalId: gid, hours: hours,
+                                              createdAt: created, expiresAt: expires, status: status, resolvedAt: resolved))
+        }
+
         return LedgerStateV2(
             version: 2,
             goals: goals,
@@ -269,7 +450,9 @@ extension LedgerStateV2 {
                 w52: Challenge52(done: w52Done),
                 d365: Challenge365(done: d365Done, picks: picks, range: range)
             ),
-            meta: meta
+            meta: meta,
+            recurringPlans: recurringPlans,
+            cooldownItems: cooldownItems
         )
     }
 
@@ -623,6 +806,131 @@ enum DayDate {
         let offset = (weekday + 5) % 7 // Monday -> 0
         let monday = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
         return string(from: monday)
+    }
+}
+
+// MARK: - ISO8601 helpers (v2.1 plans & cooldown pool)
+
+enum ISODate {
+    private static let fracFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let plainFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    /// Accepts fractional or plain ISO8601, plus YYYY-MM-DD day strings.
+    static func parse(_ s: String) -> Date? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return nil }
+        if let d = fracFormatter.date(from: t) { return d }
+        if let d = plainFormatter.date(from: t) { return d }
+        if DayDate.isValid(t), let d = DayDate.parse(t) { return d }
+        return nil
+    }
+
+    /// Always writes fractional-seconds UTC ISO8601, matching JS `Date.toISOString()`.
+    static func string(from date: Date) -> String {
+        fracFormatter.string(from: date)
+    }
+
+    static func nowString() -> String {
+        fracFormatter.string(from: Date())
+    }
+
+    static func display(_ s: String) -> String {
+        guard let d = parse(s) else { return "" }
+        let cal = Calendar(identifier: .gregorian)
+        let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: d)
+        let nowYear = cal.component(.year, from: Date())
+        let md = "\(comps.month ?? 0)月\(comps.day ?? 0)日 " + String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+        if comps.year == nowYear { return md }
+        return "\(comps.year ?? 0)/" + md
+    }
+}
+
+// MARK: - Recurring plan periods (ISO week / month, same rules as web v2.1)
+
+enum PlanPeriod {
+    private static let cal = Calendar(identifier: .gregorian)
+
+    /// ISO-8601 week: Monday starts the week; the week containing Jan 4 is week 1.
+    static func isoWeekParts(_ date: Date) -> (year: Int, week: Int) {
+        let day = cal.startOfDay(for: date)
+        let weekday = cal.component(.weekday, from: day) // 1 = Sunday ... 7 = Saturday
+        let dowMon0 = (weekday + 5) % 7 // 0 = Monday ... 6 = Sunday
+        guard let thursday = cal.date(byAdding: .day, value: 3 - dowMon0, to: day) else {
+            return (cal.component(.year, from: day), 1)
+        }
+        let isoYear = cal.component(.year, from: thursday)
+        var comps = DateComponents()
+        comps.year = isoYear
+        comps.month = 1
+        comps.day = 4
+        guard let jan4 = cal.date(from: comps) else { return (isoYear, 1) }
+        let jan4Dow = (cal.component(.weekday, from: jan4) + 5) % 7
+        guard let week1Monday = cal.date(byAdding: .day, value: -jan4Dow, to: jan4) else { return (isoYear, 1) }
+        let days = cal.dateComponents([.day], from: week1Monday, to: thursday).day ?? 0
+        return (isoYear, days / 7 + 1)
+    }
+
+    static func isoWeekKey(_ date: Date) -> String {
+        let p = isoWeekParts(date)
+        return String(format: "%04d-W%02d", p.year, p.week)
+    }
+
+    static func frequency(_ plan: RecurringPlan) -> String {
+        plan.frequency == "monthly" ? "monthly" : "weekly"
+    }
+
+    /// Period key for this cycle: "YYYY-MM" for monthly, "YYYY-Www" for weekly.
+    static func periodKey(for plan: RecurringPlan, on date: Date = Date()) -> String {
+        if frequency(plan) == "monthly" {
+            let comps = cal.dateComponents([.year, .month], from: date)
+            return String(format: "%04d-%02d", comps.year ?? 0, comps.month ?? 0)
+        }
+        return isoWeekKey(date)
+    }
+
+    static func scheduleText(_ plan: RecurringPlan) -> String {
+        if frequency(plan) == "monthly" {
+            let dom = min(28, max(1, plan.dayOfMonth ?? 1))
+            return "每月 \(dom) 日"
+        }
+        let dw = min(7, max(1, plan.dayOfWeek ?? 5))
+        let names = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        return "每" + names[dw]
+    }
+
+    /// Scheduled day of the current cycle as "YYYY-MM-DD".
+    static func scheduledDate(for plan: RecurringPlan, on date: Date = Date()) -> String {
+        let today = cal.startOfDay(for: date)
+        if frequency(plan) == "monthly" {
+            let comps = cal.dateComponents([.year, .month], from: today)
+            let y = comps.year ?? 2000
+            let m = comps.month ?? 1
+            let dom = min(28, max(1, plan.dayOfMonth ?? 1))
+            return String(format: "%04d-%02d-%02d", y, m, dom)
+        }
+        let weekday = cal.component(.weekday, from: today) // 1 = Sunday
+        let dowMon0 = (weekday + 5) % 7
+        guard let monday = cal.date(byAdding: .day, value: -dowMon0, to: today) else { return DayDate.string(from: today) }
+        let dw = min(7, max(1, plan.dayOfWeek ?? 5))
+        let target = cal.date(byAdding: .day, value: dw - 1, to: monday) ?? monday
+        return DayDate.string(from: target)
+    }
+
+    /// Due when the cycle's scheduled day has arrived and this period was not confirmed/skipped yet.
+    static func isDue(_ plan: RecurringPlan, on date: Date = Date()) -> Bool {
+        guard plan.enabled, plan.amount > 0 else { return false }
+        let today = DayDate.string(from: date)
+        if today < scheduledDate(for: plan, on: date) { return false }
+        return plan.lastConfirmedPeriod != periodKey(for: plan, on: date)
     }
 }
 

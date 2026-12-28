@@ -367,6 +367,10 @@ final class Store: ObservableObject {
         s.goals.remove(at: idx)
         let before = s.records.count
         s.records.removeAll { $0.goalId == id }
+        s.recurringPlans.removeAll { $0.goalId == id }
+        for i in s.cooldownItems.indices where s.cooldownItems[i].goalId == id {
+            s.cooldownItems[i].goalId = nil
+        }
         let removed = before - s.records.count
         if s.activeGoalId == id {
             s.activeGoalId = s.goals.first(where: { !$0.archived })?.id ?? s.goals.first?.id ?? ""
@@ -548,6 +552,244 @@ final class Store: ObservableObject {
         showToast("已重置挑战")
     }
 
+    // MARK: - v2.1 Recurring plans
+
+    var duePlans: [RecurringPlan] {
+        state.recurringPlans.filter { PlanPeriod.isDue($0) }
+    }
+
+    func planIsDue(_ p: RecurringPlan) -> Bool {
+        PlanPeriod.isDue(p)
+    }
+
+    func plan(_ id: String) -> RecurringPlan? {
+        state.recurringPlans.first { $0.id == id }
+    }
+
+    @discardableResult
+    func upsertPlan(_ plan: RecurringPlan) -> Bool {
+        let rawTitle = plan.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = String((rawTitle.isEmpty ? "定投计划" : rawTitle).prefix(20))
+        let amt = Money.round2(plan.amount)
+        guard amt > 0, amt.isFinite else {
+            showToast("金额要大于 0")
+            return false
+        }
+        var p = plan
+        p.title = cleanTitle
+        p.amount = amt
+        let freq = plan.frequency == "monthly" ? "monthly" : "weekly"
+        p.frequency = freq
+        if freq == "monthly" {
+            p.dayOfMonth = min(28, max(1, plan.dayOfMonth ?? 1))
+            p.dayOfWeek = nil
+        } else {
+            p.dayOfWeek = min(7, max(1, plan.dayOfWeek ?? 5))
+            p.dayOfMonth = nil
+        }
+        let rawCat = (plan.category ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        p.category = String((rawCat.isEmpty ? "工资结余" : rawCat).prefix(20))
+        if p.goalId.isEmpty || goal(p.goalId) == nil {
+            p.goalId = currentGoal?.id ?? state.goals.first?.id ?? ""
+        }
+        var s = state
+        if let idx = s.recurringPlans.firstIndex(where: { $0.id == p.id }) {
+            s.recurringPlans[idx] = p
+        } else {
+            s.recurringPlans.append(p)
+        }
+        state = s
+        showToast("定投计划已保存")
+        return true
+    }
+
+    func togglePlanEnabled(_ id: String) {
+        guard let idx = state.recurringPlans.firstIndex(where: { $0.id == id }) else { return }
+        var s = state
+        s.recurringPlans[idx].enabled.toggle()
+        let on = s.recurringPlans[idx].enabled
+        let title = s.recurringPlans[idx].title
+        state = s
+        showToast((on ? "已启用「" : "已暂停「") + title + "」")
+    }
+
+    func deletePlan(_ id: String) {
+        guard let idx = state.recurringPlans.firstIndex(where: { $0.id == id }) else { return }
+        let title = state.recurringPlans[idx].title
+        var s = state
+        s.recurringPlans.remove(at: idx)
+        state = s
+        showToast("已删除定投计划「\(title)」")
+    }
+
+    func confirmPlan(_ id: String) {
+        guard let idx = state.recurringPlans.firstIndex(where: { $0.id == id }) else { return }
+        let p = state.recurringPlans[idx]
+        guard PlanPeriod.isDue(p) else {
+            showToast("这个计划本期不用确认")
+            return
+        }
+        guard let g = goal(p.goalId) ?? currentGoal else {
+            showToast("先在「我的」里建一个目标")
+            return
+        }
+        let amt = Money.round2(p.amount)
+        let before = saved(for: g)
+        let rawCat = (p.category ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cat = rawCat.isEmpty ? "工资结余" : rawCat
+        let rec = LedgerRecord(id: UUID().uuidString,
+                               type: "in",
+                               amount: amt,
+                               note: String(p.title.prefix(30)),
+                               category: cat,
+                               goalId: g.id,
+                               date: DayDate.todayStr(),
+                               at: DayDate.nowMs())
+        var s = state
+        s.records.append(rec)
+        s.recurringPlans[idx].lastConfirmedPeriod = PlanPeriod.periodKey(for: p)
+        state = s
+        showToast("已存入 \(Money.s(amt)) · \(p.title)")
+        let target = g.target
+        let after = before + amt
+        if target > 0 && before < target && after >= target {
+            celebrate(g.name)
+        }
+    }
+
+    func skipPlan(_ id: String) {
+        guard let idx = state.recurringPlans.firstIndex(where: { $0.id == id }) else { return }
+        let p = state.recurringPlans[idx]
+        var s = state
+        s.recurringPlans[idx].lastConfirmedPeriod = PlanPeriod.periodKey(for: p)
+        state = s
+        showToast("已跳过本期「\(p.title)」")
+    }
+
+    // MARK: - v2.1 Cooldown pool
+
+    var activeCooldownItems: [CooldownItem] {
+        state.cooldownItems.filter { $0.status == "active" }.sorted { a, b in
+            let da = ISODate.parse(a.expiresAt) ?? Date.distantFuture
+            let db = ISODate.parse(b.expiresAt) ?? Date.distantFuture
+            return da < db
+        }
+    }
+
+    var resolvedCooldownItems: [CooldownItem] {
+        state.cooldownItems.filter { $0.status != "active" }.sorted { a, b in
+            let da = ISODate.parse(a.resolvedAt ?? a.createdAt) ?? Date.distantPast
+            let db = ISODate.parse(b.resolvedAt ?? b.createdAt) ?? Date.distantPast
+            return da > db
+        }
+    }
+
+    var cooldownSavedTotal: Double {
+        Money.round2(state.cooldownItems.filter { $0.status == "saved" }.reduce(0) { $0 + $1.amount })
+    }
+
+    var cooldownSavedCount: Int {
+        state.cooldownItems.filter { $0.status == "saved" }.count
+    }
+
+    var cooldownBoughtCount: Int {
+        state.cooldownItems.filter { $0.status == "bought" }.count
+    }
+
+    @discardableResult
+    func addCooldownItem(title: String, amount: Double, hours: Int, goalId: String) -> Bool {
+        let rawTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawTitle.isEmpty else {
+            showToast("先写下想买什么")
+            return false
+        }
+        let cleanTitle = String(rawTitle.prefix(20))
+        let amt = Money.round2(abs(amount))
+        guard amt > 0, amt.isFinite else {
+            showToast("先填一个大于 0 的价格")
+            return false
+        }
+        let h = [12, 24, 72].contains(hours) ? hours : 24
+        var gid: String? = nil
+        if goal(goalId) != nil {
+            gid = goalId
+        } else {
+            gid = currentGoal?.id
+        }
+        let now = Date()
+        let item = CooldownItem(id: UUID().uuidString,
+                                title: cleanTitle,
+                                amount: amt,
+                                goalId: gid,
+                                hours: h,
+                                createdAt: ISODate.string(from: now),
+                                expiresAt: ISODate.string(from: now.addingTimeInterval(Double(h) * 3600)),
+                                status: "active",
+                                resolvedAt: nil)
+        var s = state
+        s.cooldownItems.append(item)
+        state = s
+        showToast("已放进冷静池，\(h) 小时后再决定")
+        return true
+    }
+
+    func saveCooldown(_ id: String) {
+        guard let idx = state.cooldownItems.firstIndex(where: { $0.id == id }) else { return }
+        let c = state.cooldownItems[idx]
+        guard c.status == "active" else { return }
+        var chosen: Goal? = nil
+        if let gid = c.goalId, let found = goal(gid) {
+            chosen = found
+        } else {
+            chosen = currentGoal
+        }
+        guard let g = chosen else {
+            showToast("先在「我的」里建一个目标再转存")
+            return
+        }
+        let amt = Money.round2(c.amount)
+        let before = saved(for: g)
+        let note = String(("冷静池省下：" + c.title).prefix(30))
+        let rec = LedgerRecord(id: UUID().uuidString,
+                               type: "in",
+                               amount: amt,
+                               note: note,
+                               category: "省下消费",
+                               goalId: g.id,
+                               date: DayDate.todayStr(),
+                               at: DayDate.nowMs())
+        var s = state
+        s.records.append(rec)
+        s.cooldownItems[idx].status = "saved"
+        s.cooldownItems[idx].resolvedAt = ISODate.nowString()
+        state = s
+        showToast("忍住了！已转存 \(Money.s(amt))")
+        let target = g.target
+        let after = before + amt
+        if target > 0 && before < target && after >= target {
+            celebrate(g.name)
+        }
+    }
+
+    func buyCooldown(_ id: String) {
+        guard let idx = state.cooldownItems.firstIndex(where: { $0.id == id }) else { return }
+        guard state.cooldownItems[idx].status == "active" else { return }
+        var s = state
+        s.cooldownItems[idx].status = "bought"
+        s.cooldownItems[idx].resolvedAt = ISODate.nowString()
+        state = s
+        showToast("记下了 · 还是买了，下次再想想")
+    }
+
+    func deleteCooldown(_ id: String) {
+        guard let idx = state.cooldownItems.firstIndex(where: { $0.id == id }) else { return }
+        let title = state.cooldownItems[idx].title
+        var s = state
+        s.cooldownItems.remove(at: idx)
+        state = s
+        showToast("已删除「\(title)」")
+    }
+
     // MARK: - Toast & celebration
 
     func showToast(_ text: String, actionLabel: String? = nil, duration: Double = 1.8, action: (() -> Void)? = nil) {
@@ -688,8 +930,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "2"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
         return "v\(short) (\(build))"
     }
 }

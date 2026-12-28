@@ -9,28 +9,33 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            Group {
-                if isRegular {
-                    HStack(alignment: .top, spacing: 18) {
+            VStack(spacing: 14) {
+                if !store.duePlans.isEmpty {
+                    DuePlansCard()
+                }
+                Group {
+                    if isRegular {
+                        HStack(alignment: .top, spacing: 18) {
+                            VStack(spacing: 14) {
+                                heroCard
+                                goalChips
+                                goalSection
+                            }
+                            .frame(maxWidth: .infinity, alignment: .top)
+                            VStack(spacing: 14) {
+                                RecordFormCard()
+                                LedgerCardView()
+                            }
+                            .frame(maxWidth: .infinity, alignment: .top)
+                        }
+                    } else {
                         VStack(spacing: 14) {
                             heroCard
                             goalChips
                             goalSection
-                        }
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        VStack(spacing: 14) {
                             RecordFormCard()
                             LedgerCardView()
                         }
-                        .frame(maxWidth: .infinity, alignment: .top)
-                    }
-                } else {
-                    VStack(spacing: 14) {
-                        heroCard
-                        goalChips
-                        goalSection
-                        RecordFormCard()
-                        LedgerCardView()
                     }
                 }
             }
@@ -137,7 +142,10 @@ struct HomeView: View {
     @ViewBuilder
     private var goalSection: some View {
         if let g = store.currentGoal {
-            GoalCardView(goal: g)
+            VStack(spacing: 12) {
+                GoalCardView(goal: g)
+                QuickToolsRow()
+            }
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("🌱").font(.system(size: 34))
@@ -248,6 +256,10 @@ struct GoalCardView: View {
                     .foregroundStyle(Theme.subtext)
             }
 
+            if goal.target > 0 {
+                MilestoneRow(goal: goal, saved: saved)
+            }
+
             Rectangle().fill(Theme.stroke).frame(height: 1)
 
             HStack(spacing: 8) {
@@ -292,6 +304,86 @@ struct GoalCardView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - v2.1 Milestones (10% / 25% / 50% / 75% / 100%)
+
+struct MilestoneRow: View {
+    let goal: Goal
+    let saved: Double
+    private let milestones = [10, 25, 50, 75, 100]
+    private let eps = 0.0000001
+
+    private var pct: Double {
+        goal.target > 0 ? saved / goal.target * 100 : 0
+    }
+
+    private var nextMilestone: Int? {
+        milestones.first { pct < Double($0) - eps }
+    }
+
+    private var nextNeed: Double {
+        guard let next = nextMilestone else { return 0 }
+        return max(0, Money.round2(goal.target * Double(next) / 100 - saved))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("小里程碑")
+                    .font(.caption)
+                    .foregroundStyle(Theme.subtext)
+                Spacer(minLength: 4)
+                if let next = nextMilestone {
+                    HStack(spacing: 3) {
+                        Text("距离下一个小里程碑（\(next)%）还差")
+                            .font(.caption)
+                            .foregroundStyle(Theme.mint.opacity(0.9))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text(Money.s(nextNeed))
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.text)
+                    }
+                } else {
+                    Text("5 个小里程碑全部达成 🎉")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.mint)
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach(milestones, id: \.self) { m in
+                    milestoneDot(m)
+                }
+            }
+        }
+        .padding(.top, 10)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+        }
+    }
+
+    private func milestoneDot(_ m: Int) -> some View {
+        let done = pct >= Double(m) - eps
+        let isNext = nextMilestone == m
+        return VStack(spacing: 4) {
+            Text(done ? "✓" : "\(m)%")
+                .font(.system(size: 8.5, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(width: 24, height: 24)
+                .background(done ? Theme.mint : (isNext ? Theme.gold.opacity(0.16) : Color.black.opacity(0.2)), in: Circle())
+                .overlay(
+                    Circle().stroke(done ? Color.clear : (isNext ? Theme.gold.opacity(0.7) : Theme.stroke), lineWidth: 1)
+                )
+                .foregroundStyle(done ? Color.black : (isNext ? Theme.gold : Theme.subtext))
+            Text("\(m)%")
+                .font(.system(size: 9.5, weight: (done || isNext) ? .semibold : .regular))
+                .foregroundStyle(done ? Theme.mint : (isNext ? Theme.gold : Theme.subtext.opacity(0.8)))
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
