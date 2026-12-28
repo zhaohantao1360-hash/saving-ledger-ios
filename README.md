@@ -1,6 +1,17 @@
-# 存钱小账本（iOS / iPadOS v2.1）
+# 存钱小账本（iOS / iPadOS v2.2）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.2 新增
+
+- **日常支出记账**：总览记账卡片改为「存入 | 取出 | 花钱」三段切换。花钱表单支持快捷金额（¥20 / ¥50 / ¥100 / ¥200）、9 个内置分类（餐饮、房租/房贷、通勤/交通、日常购物、育儿/家庭、订阅/娱乐、医疗/健康、社交/人情、其他）、属性三档（必花·刚需 / 弹性·可控 / 可省·想要，选分类自动带出默认属性，可一键改选）、日期补记与备注。支出单独存于 `expenses`，**不混入存钱目标总额 / 净存入计算**，目标进度、挑战完全不受影响。
+- **语音记账（纯原生）**：使用 Apple 原生 `Speech`（`SFSpeechRecognizer` 中文 zh-CN）+ `AVAudioEngine` + `AVAudioSession`，零第三方依赖；也提供一行文字输入兜底。本地中文自然语言解析器（`VoiceLedgerParser`）支持阿拉伯数字与中文口语数字（`三十五块五`、`一百二`、`两千八` 等）、今天/昨天/前天/N 天前/M月D日、存入/取出/支出切换、按关键词匹配分类与属性。识别完成后先显示**预览条**（如“支出 ¥35 · 餐饮 · 可省 · 今天 · 喝奶茶”）并回填表单，点「确认记账」才入账，也可点「改一改」修改后再存。拒绝授权或不支持时优雅降级为文字输入。
+- **每周 / 每月花钱统计**：统计页顶部新增「存钱 | 花钱」子标签。花钱页可切换「按周 / 按月」与「本期 / 近 6 期」，显示本期支出、笔数、日均、与上期环比差额与涨跌幅、同期存钱净额对比；设置每月支出预算后显示进度条、剩余额度或超支提示；Swift Charts 近 6 周 / 近 6 个月柱状图、分类占比条形图、刚需/弹性/可省三档堆叠占比条。
+- **哪笔钱可以花，哪笔钱可以省**：基于当前周期支出数据本地规则分析——刚需必花（主要分类与金额）、弹性可选（占比最高分类 + 同名备注或分类 ≥3 次的高频消费）、建议优先省（金额最高的 Top 3 单笔），并估算可省项砍一半/全部「可多存 ¥A ～ ¥B，按当前存钱节奏还能提前约 N 天达成目标」。支持「放进冷静池」（生成 24 小时冷静项）与「把省下的转存目标」（转一半 / 全转，记一笔「省下消费」存入）。无支出时有空状态引导与「记第一笔花钱」按钮。
+- **支出明细**：按本周 / 本月 / 全部查看，按日期分组，点任意一笔可编辑或删除（删除后 5 秒内可在底部点「撤回」恢复）。
+- **预算与导出**：我的页新增「每月支出预算」卡片；JSON 备份和导入保留 `expenses` 与 `monthlyExpenseBudget`；新增「导出支出 CSV 表格」（日期、分类、属性、金额、备注），存钱 CSV 保持原字段不变。
+- **数据兼容**：`saving-ledger-v2` 顶层新增可选数组 `expenses`（每项含 `id / amount / category / necessity / date / note / createdAt`）与可选数字 `monthlyExpenseBudget`，字段名与 `saving-ledger-web` v2.2 逐字一致；读取 v2.1 / v2.0 老数据或导入老备份时缺失字段自动补齐为空数组 / 不设预算，不会丢数据。
+- **权限配置**：`Info.plist` 已声明 `NSMicrophoneUsageDescription` 与 `NSSpeechRecognitionUsageDescription`（`project.yml` 的 `info.properties` 同步声明）。
 
 ## v2.1 新增
 
@@ -30,7 +41,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.1.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.2.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -41,4 +52,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`，显示名「存钱」，版本 2.1.0 (3)。
+Bundle ID 是 `com.zhaohantao.savingledger`，显示名「存钱」，版本 2.2.0 (4)。

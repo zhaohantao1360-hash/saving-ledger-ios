@@ -1,0 +1,1342 @@
+import SwiftUI
+import Charts
+import AVFoundation
+import Speech
+
+// MARK: - VoiceRecorder (Apple Speech + AVAudioEngine, zero third-party dependencies)
+
+final class VoiceRecorder: NSObject, ObservableObject {
+    @Published var isListening = false
+    @Published var transcript = ""
+    @Published var statusText = ""
+    @Published var errorText: String? = nil
+
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
+    private let audioEngine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    var onFinal: ((String) -> Void)?
+
+    var isSupported: Bool { recognizer != nil }
+
+    func toggle() {
+        if isListening { stopAndFinish() } else { start() }
+    }
+
+    func start() {
+        stop()
+        errorText = nil
+        transcript = ""
+        statusText = ""
+        guard let recognizer = recognizer else {
+            errorText = "这台设备暂时不支持中文语音识别，请直接在下面输入一句话点「解析」。"
+            return
+        }
+        guard recognizer.isAvailable else {
+            errorText = "中文语音识别暂时不可用，请稍后再试，或直接输入一句话点「解析」。"
+            return
+        }
+        SFSpeechRecognizer.requestAuthorization { [weak self] auth in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if auth == .authorized {
+                    self.requestMic()
+                } else {
+                    self.errorText = "没有语音识别权限。请到 设置 → 隐私 → 语音识别 里允许「存钱」；也可以直接输入一句话点「解析」。"
+                }
+            }
+        }
+    }
+
+    private func requestMic() {
+        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if granted {
+                    self.beginRecording()
+                } else {
+                    self.errorText = "没有麦克风权限。请到 设置 → 隐私 → 麦克风 里允许「存钱」；也可以直接输入一句话点「解析」。"
+                }
+            }
+        }
+    }
+
+    private func beginRecording() {
+        guard let recognizer = recognizer else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+            let req = SFSpeechAudioBufferRecognitionRequest()
+            req.shouldReportPartialResults = true
+            request = req
+
+            let inputNode = audioEngine.inputNode
+            let format = inputNode.outputFormat(forBus: 0)
+            inputNode.removeTap(onBus: 0)
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                req.append(buffer)
+            }
+            audioEngine.prepare()
+            try audioEngine.start()
+
+            isListening = true
+            statusText = "正在听，请说一句话…"
+            task = recognizer.recognitionTask(with: req) { [weak self] result, error in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    if let result = result {
+                        let text = result.bestTranscription.formattedString
+                        if !text.isEmpty {
+                            self.transcript = text
+                            self.statusText = "“" + text + "”"
+                        }
+                        if result.isFinal {
+                            self.finish(with: text)
+                        }
+                    } else if error != nil {
+                        let partial = self.transcript
+                        if !partial.isEmpty {
+                            self.finish(with: partial)
+                        } else {
+                            self.errorText = "没听清楚，再说一次试试，或直接输入一句话点「解析」。"
+                            self.stop()
+                        }
+                    }
+                }
+            }
+        } catch {
+            errorText = "语音识别启动失败：请检查麦克风是否被占用，或直接输入一句话点「解析」。"
+            stop()
+        }
+    }
+
+    func stopAndFinish() {
+        let t = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty {
+            stop()
+            statusText = "已停止识别"
+        } else {
+            finish(with: t)
+        }
+    }
+
+    private func finish(with text: String) {
+        let finalText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        stop()
+        if !finalText.isEmpty {
+            transcript = finalText
+            statusText = "“" + finalText + "”"
+            onFinal?(finalText)
+        }
+    }
+
+    func stop() {
+        if audioEngine.isRunning {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        request?.endAudio()
+        task?.cancel()
+        task = nil
+        request = nil
+        isListening = false
+    }
+}
+
+// MARK: - Voice bookkeeping sheet (speech -> transcript -> local parse -> preview + confirm)
+
+struct VoiceRecordView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var recorder = VoiceRecorder()
+    @State private var text = ""
+    @State private var parseError: String? = nil
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("说一句或打一句，自动识别金额、分类和日期，先给你预览再确认记账。")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.subtext)
+                    Text("例如：「喝奶茶花了35」「昨天打车花28」「前天交房租2800」「存了500工资」「取了200」")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.subtext.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if recorder.isSupported {
+                        Button {
+                            recorder.onFinal = { final in handleFinal(final) }
+                            recorder.toggle()
+                        } label: {
+                            Text(recorder.isListening ? "🎙 正在听…" : "🎤 开始说话")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(
+                                    (recorder.isListening ? Theme.want.opacity(0.18) : Theme.coral.opacity(0.14)),
+                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(recorder.isListening ? Theme.want.opacity(0.6) : Theme.coral.opacity(0.45), lineWidth: 1)
+                                )
+                                .foregroundStyle(recorder.isListening ? Theme.want : Theme.coral)
+                        }
+                        .buttonStyle(.plain)
+                        if recorder.isListening {
+                            Button {
+                                recorder.stopAndFinish()
+                            } label: {
+                                Text("停止识别")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.stroke, lineWidth: 1)
+                                    )
+                                    .foregroundStyle(Theme.text)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } else {
+                        Text("这台设备暂不支持中文语音识别。可以在系统键盘上用听写麦克风输入，或直接在下面打一句「奶茶 35」点「解析」，效果一样。")
+                            .font(.caption)
+                            .foregroundStyle(Theme.subtext)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                            )
+                    }
+
+                    if !recorder.statusText.isEmpty {
+                        Text(recorder.statusText)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.coral)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .multilineTextAlignment(.center)
+                    }
+                    if let err = recorder.errorText {
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(Theme.want)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.want.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("不方便说话？直接打一句也行")
+                            .font(.caption)
+                            .foregroundStyle(Theme.subtext)
+                        HStack(spacing: 8) {
+                            TextField("例如：喝奶茶花了35", text: $text)
+                                .padding(10)
+                                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .foregroundStyle(Theme.text)
+                            Button {
+                                parseText()
+                            } label: {
+                                Text("解析")
+                                    .font(.footnote.weight(.bold))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(Theme.mint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .foregroundStyle(Color.black)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if let pe = parseError {
+                        Text(pe)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.want)
+                    }
+
+                    Text("纯本地规则解析，不上传语音或文字。识别后可先预览、修改，再点「确认记账」。")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.subtext)
+                }
+                .padding(16)
+            }
+            .background(BackgroundView())
+            .navigationTitle("🎤 语音记账")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") {
+                        recorder.stop()
+                        dismiss()
+                    }
+                    .foregroundStyle(Theme.mint)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onDisappear { recorder.stop() }
+    }
+
+    private func handleFinal(_ finalText: String) {
+        let res = VoiceLedgerParser.parse(finalText)
+        if res.ok {
+            store.applyVoiceResult(res)
+            dismiss()
+        } else {
+            text = finalText
+            parseError = res.error ?? "没听出金额，请加上数字"
+        }
+    }
+
+    private func parseText() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty {
+            parseError = "先说一句或打一句，例如「喝奶茶花了35」"
+            return
+        }
+        let res = VoiceLedgerParser.parse(t)
+        if res.ok {
+            store.applyVoiceResult(res)
+            dismiss()
+        } else {
+            parseError = res.error ?? "没听出金额，请加上数字"
+        }
+    }
+}
+
+// MARK: - 花钱统计（StatsView 的「花钱」子标签内容）
+
+struct ExpenseStatsView: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    @State private var mode = "week"       // "week" | "month"
+    @State private var range = "current"   // "current" | "recent"
+    @State private var listScope = "month" // "week" | "month" | "all"
+    @State private var editingExpense: Expense?
+    @State private var showBudgetEditor = false
+    @State private var showTransferDialog = false
+
+    private var isRegular: Bool { hSize == .regular }
+
+    private var period: ExpensePeriodRange { ExpenseAnalytics.period(scope: mode) }
+    private var buckets: [ExpenseBucket] { ExpenseAnalytics.buckets(expenses: store.state.expenses, mode: mode, count: 6) }
+    private var analysis: ExpenseAnalysis {
+        ExpenseAnalytics.analysis(expenses: store.state.expenses, records: store.state.records, goal: store.currentGoal, scope: mode)
+    }
+    private var periodWord: String { mode == "week" ? "本周" : "本月" }
+    private var prevWord: String { mode == "week" ? "上周" : "上月" }
+    private var unitName: String { mode == "week" ? "周" : "月" }
+
+    private var curList: [Expense] { ExpenseAnalytics.inRange(store.state.expenses, start: period.start, end: period.end) }
+    private var curTotal: Double { ExpenseAnalytics.sum(curList) }
+    private var curCount: Int { curList.count }
+    private var dailyAvg: Double { Money.round2(curTotal / Double(max(1, period.elapsedDays))) }
+    private var prevTotal: Double { ExpenseAnalytics.sum(ExpenseAnalytics.inRange(store.state.expenses, start: period.prevStart, end: period.prevEnd)) }
+
+    private var monthSpent: Double {
+        let mp = ExpenseAnalytics.period(scope: "month")
+        return ExpenseAnalytics.sum(ExpenseAnalytics.inRange(store.state.expenses, start: mp.start, end: mp.end))
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            controls
+            statsGrid
+            chartCard
+            categoryCard
+            necessityCard
+            analysisCard
+            expenseListCard
+        }
+        .sheet(item: $editingExpense) { e in
+            ExpenseEditorView(expense: e)
+        }
+        .sheet(isPresented: $showBudgetEditor) {
+            BudgetEditorView()
+        }
+        .confirmationDialog("把省下的转存目标", isPresented: $showTransferDialog, titleVisibility: .visible) {
+            let a = analysis
+            Button("转一半 " + Money.s(a.half)) { store.transferSavings(a.half) }
+            Button("全转 " + Money.s(a.all)) { store.transferSavings(a.all) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            let g = store.currentGoal
+            Text("把" + periodWord + "可省项的一半或全部，记一笔存入到「" + (g?.name ?? "当前目标") + "」（分类：省下消费）。")
+        }
+    }
+
+    // MARK: Controls
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
+                modeButton("按周", on: mode == "week") { mode = "week" }
+                modeButton("按月", on: mode == "month") { mode = "month" }
+            }
+            .padding(4)
+            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.stroke, lineWidth: 1)
+            )
+
+            HStack(spacing: 8) {
+                rangeChip(periodWord, on: range == "current") { range = "current" }
+                rangeChip("近 6 " + unitName, on: range == "recent") { range = "recent" }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func modeButton(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(on ? Theme.coral.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(on ? Theme.coral : Theme.subtext)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func rangeChip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(on ? Theme.coral.opacity(0.16) : Color.white.opacity(0.05), in: Capsule())
+                .overlay(
+                    Capsule().stroke(on ? Theme.coral.opacity(0.6) : Theme.stroke, lineWidth: 1)
+                )
+                .foregroundStyle(on ? Theme.coral : Theme.subtext)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Stats grid
+
+    @ViewBuilder
+    private var statsGrid: some View {
+        if isRegular {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                statCards
+                budgetCard
+            }
+        } else {
+            VStack(spacing: 12) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    statCards
+                }
+                budgetCard
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statCards: some View {
+        if range == "current" {
+            let cmp = compare(cur: curTotal, prev: prevTotal)
+            StatCard(title: periodWord + "支出",
+                     value: Money.s(curTotal),
+                     caption: "共 \(curCount) 笔 · 日均 " + Money.s(dailyAvg))
+            StatCard(title: "较" + prevWord,
+                     value: cmp.hasPrev ? ((cmp.diff > 0 ? "+" : "") + Money.s(cmp.diff)) : "—",
+                     caption: cmpCaption(cmp),
+                     highlight: false)
+            let net = savingsNet(period.start, period.end)
+            let diffNet = Money.round2(net - curTotal)
+            StatCard(title: "同期存钱净额",
+                     value: Money.s(net),
+                     caption: "花出 " + Money.s(curTotal) + " · " + (diffNet >= 0 ? "存多于花 " : "花多于存 ") + Money.s(abs(diffNet)))
+            StatCard(title: "支出笔数",
+                     value: "\(curCount) 笔",
+                     caption: periodWord + "累计" + (analysis.hasData ? " · 可省 " + Money.s(analysis.wantAmount) : ""))
+        } else {
+            let maxB = buckets.max { $0.total < $1.total }
+            let withData = buckets.filter { $0.total > 0 }.count
+            let recentTotal = Money.round2(buckets.reduce(0) { $0 + $1.total })
+            let recentCount = buckets.reduce(0) { $0 + $1.count }
+            let recentAvg = Money.round2(recentTotal / Double(max(1, buckets.count)))
+            StatCard(title: "近 6 " + unitName + "支出",
+                     value: Money.s(recentTotal),
+                     caption: "共 \(recentCount) 笔 · " + unitName + "均 " + Money.s(recentAvg))
+            StatCard(title: "最高一" + unitName,
+                     value: Money.s(maxB?.total ?? 0),
+                     caption: (maxB?.label ?? "—") + ((maxB?.isCurrent ?? false) ? " · 本" + unitName : ""))
+            StatCard(title: "有支出的" + unitName + "数",
+                     value: "\(withData) / \(buckets.count)",
+                     caption: "近 6 " + unitName + "里")
+            StatCard(title: periodWord + "支出",
+                     value: Money.s(curTotal),
+                     caption: "共 \(curCount) 笔 · 日均 " + Money.s(dailyAvg))
+        }
+    }
+
+    private func compare(cur: Double, prev: Double) -> (diff: Double, pct: Double?, hasPrev: Bool) {
+        let diff = Money.round2(cur - prev)
+        let pct: Double? = prev > 0 ? ((diff / prev) * 1000).rounded() / 10 : nil
+        return (diff, pct, prev > 0)
+    }
+
+    private func cmpCaption(_ cmp: (diff: Double, pct: Double?, hasPrev: Bool)) -> String {
+        if !cmp.hasPrev { return prevWord + "没有记录" }
+        if cmp.diff == 0 { return "和" + prevWord + "持平" }
+        let pct = abs(cmp.pct ?? 0)
+        return (cmp.diff > 0 ? "多花 " : "少花 ") + pctText(pct) + " · " + prevWord + " " + Money.s(prevTotal)
+    }
+
+    private func pctText(_ p: Double) -> String {
+        let v = p.isFinite ? p : 0
+        let r = (v * 10).rounded() / 10
+        if r == r.rounded() { return String(Int(r)) + "%" }
+        return String(format: "%.1f%%", r)
+    }
+
+    private func savingsNet(_ start: String, _ end: String) -> Double {
+        var s = 0.0
+        for r in store.state.records where r.date >= start && r.date <= end {
+            s += r.isOut ? -r.amount : r.amount
+        }
+        return Money.round2(s)
+    }
+
+    private var budgetCard: some View {
+        let budget = store.state.monthlyExpenseBudget ?? 0
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("本月支出预算")
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+            if budget > 0 {
+                let over = monthSpent > budget
+                let pct = monthSpent / budget * 100
+                Text(Money.s(monthSpent) + " / " + Money.s(budget))
+                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.coral)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                ProgressBar(progress: min(1, max(0, pct / 100)), height: 8,
+                            colors: over ? [Color(hex: 0xff6b6b), Theme.want] : [Theme.coral2, Theme.coral])
+                Text((over ? "已超支 " : "剩余 ") + Money.s(over ? monthSpent - budget : budget - monthSpent) + " · 已用 " + pctText(pct))
+                    .font(.caption2)
+                    .foregroundStyle(over ? Theme.want : Theme.subtext)
+            } else {
+                Text("未设置")
+                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Theme.text)
+                Text("设一个月度预算，随时看进度和剩余额度")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.subtext)
+            }
+            Button {
+                showBudgetEditor = true
+            } label: {
+                Text(budget > 0 ? "修改预算 ›" : "设置每月预算 ›")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.coral)
+            }
+            .buttonStyle(.plain)
+        }
+        .card(padding: 14)
+    }
+
+    // MARK: Chart
+
+    private var chartCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("近 6 " + unitName + "支出").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                HStack(spacing: 5) {
+                    Circle().fill(Theme.coral).frame(width: 8, height: 8)
+                    Text("支出").font(.caption2).foregroundStyle(Theme.subtext)
+                }
+            }
+            if buckets.contains(where: { $0.total > 0 }) {
+                ExpenseBarChartView(buckets: buckets)
+            } else {
+                Text("记下第一笔花钱，这里就会长出柱子。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 60)
+            }
+        }
+        .card()
+    }
+
+    // MARK: Category breakdown
+
+    private var categoryCard: some View {
+        let rows = ExpenseAnalytics.categoryStats(curList).rows
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("花到哪去了").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                Text(periodWord + "分类占比").font(.caption2).foregroundStyle(Theme.subtext)
+            }
+            if rows.isEmpty {
+                Text(periodWord + "还没有支出记录。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            } else {
+                ExpenseCategoryView(rows: rows, total: curTotal, count: curCount)
+            }
+        }
+        .card()
+    }
+
+    // MARK: Necessity breakdown
+
+    private var necessityCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("刚需 / 弹性 / 可省").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                Text(periodWord).font(.caption2).foregroundStyle(Theme.subtext)
+            }
+            if !analysis.hasData {
+                Text(periodWord + "还没有支出记录。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            } else {
+                NecessityBreakdownView(analysis: analysis)
+            }
+        }
+        .card()
+    }
+
+    // MARK: Analysis card
+
+    private var analysisCard: some View {
+        let a = analysis
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("哪笔钱可以花，哪笔钱可以省").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                Text(periodWord + " · 本地分析").font(.caption2).foregroundStyle(Theme.subtext)
+            }
+            if !a.hasData {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("💡").font(.title2)
+                    Text(periodWord + "还没有支出记录。记几笔花钱，我来帮你分出刚需、弹性和可省。")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.subtext)
+                    Text("记花钱时给每笔选一个属性：必花 · 刚需（房租、医疗、育儿）、弹性 · 可控（吃饭、交通、购物）、可省 · 想要（订阅、娱乐、零食）。")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.subtext)
+                    Button {
+                        store.setRecordMode("expense")
+                        store.resetExpenseDraft(keepCategory: false)
+                        router.tab = .home
+                    } label: {
+                        Text("记第一笔花钱")
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Theme.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .foregroundStyle(Color(hex: 0x2a1204))
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                analysisBlock(
+                    title: "✅ 可放心花的 · 刚需必花",
+                    tint: Theme.need,
+                    amount: a.needAmount,
+                    pct: a.needPct,
+                    description: needDescription(a)
+                )
+                analysisBlock(
+                    title: "🟡 可适当控的 · 弹性可选",
+                    tint: Theme.flex,
+                    amount: a.flexAmount,
+                    pct: a.flexPct,
+                    description: flexDescription(a)
+                )
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("🔴 建议优先省的 · 非刚需")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(Theme.want)
+                        Spacer(minLength: 6)
+                        Text(Money.s(a.wantAmount))
+                            .font(.headline.weight(.heavy))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.text)
+                        Text(pctText(a.wantPct))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.subtext)
+                    }
+                    if a.wantItems.isEmpty {
+                        Text("这个周期没有非刚需支出，保持得不错 👍")
+                            .font(.caption)
+                            .foregroundStyle(Theme.subtext)
+                    } else {
+                        ForEach(a.wantItems) { it in
+                            HStack {
+                                Text(it.displayLabel)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.subtext)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(Money.s(it.amount))
+                                    .font(.caption.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.want)
+                            }
+                        }
+                    }
+                }
+                .padding(.leading, 15)
+                .padding(.vertical, 12)
+                .padding(.trailing, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    LinearGradient(colors: [Theme.want.opacity(0.10), Theme.surface2.opacity(0.30)], startPoint: .leading, endPoint: .trailing),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(Theme.want)
+                        .frame(width: 3)
+                        .padding(.vertical, 10)
+                        .padding(.leading, 4)
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.stroke, lineWidth: 1)
+                )
+
+                if a.wantAmount > 0 {
+                    savePotentialText(a)
+                    HStack(spacing: 8) {
+                        if let top = a.wantItems.first {
+                            Button {
+                                store.analysisCoolDown(expenseId: top.id, fallback: top)
+                            } label: {
+                                Text("🧊 放进冷静池")
+                                    .font(.footnote.weight(.bold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .background(Theme.sky.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.sky.opacity(0.35), lineWidth: 1)
+                                    )
+                                    .foregroundStyle(Theme.sky)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button {
+                            showTransferDialog = true
+                        } label: {
+                            Text("把省下的转存目标")
+                                .font(.footnote.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(Color.black)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .card()
+        .background(
+            LinearGradient(colors: [Theme.coral.opacity(0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+    }
+
+    private func analysisBlock(title: String, tint: Color, amount: Double, pct: Double, description: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(title)
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(tint)
+                Spacer(minLength: 6)
+                Text(Money.s(amount))
+                    .font(.headline.weight(.heavy))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.text)
+                Text(pctText(pct))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.subtext)
+            }
+            Text(description)
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, 15)
+        .padding(.vertical, 12)
+        .padding(.trailing, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [tint.opacity(0.10), Theme.surface2.opacity(0.30)], startPoint: .leading, endPoint: .trailing),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(tint)
+                .frame(width: 3)
+                .padding(.vertical, 10)
+                .padding(.leading, 4)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.stroke, lineWidth: 1)
+        )
+    }
+
+    private func needDescription(_ a: ExpenseAnalysis) -> String {
+        if a.needAmount <= 0 { return "这个周期没有刚需支出。" }
+        let cats = a.needCats.prefix(3).map { $0.name + " " + Money.s($0.amount) }.joined(separator: "、")
+        return "属于硬性支出，保持稳定就好。主要花在：" + cats + "。"
+    }
+
+    private func flexDescription(_ a: ExpenseAnalysis) -> String {
+        if a.flexAmount <= 0 { return "这个周期没有弹性支出。" }
+        var text = "占比最高：" + a.flexCats.prefix(2).map { $0.name + " " + Money.s($0.amount) + "（" + pctText($0.pct) + "）" }.joined(separator: "、") + "。"
+        if !a.flexFrequent.isEmpty {
+            let parts = a.flexFrequent.map { f -> String in
+                let name = f.isNote ? "「" + f.name + "」" : f.name
+                return name + "记了 \(f.count) 次，共 " + Money.s(f.total)
+            }
+            text += " 高频：" + parts.joined(separator: "；") + "，可以考虑按周定额或换更省的替代。"
+        }
+        return text
+    }
+
+    private func savePotentialText(_ a: ExpenseAnalysis) -> some View {
+        var text = "💡 若把可省项砍掉一半 / 全部，" + periodWord + "可多存 "
+        text += a.half == a.all ? Money.s(a.half) : (Money.s(a.half) + " ～ " + Money.s(a.all))
+        if a.etaDaysB > 0, let g = store.currentGoal {
+            let times = a.etaDaysA == a.etaDaysB ? "约 \(a.etaDaysB) 天" : "约 \(a.etaDaysA) ～ \(a.etaDaysB) 天"
+            text += "，按当前存钱节奏还能提前" + times + "达成「" + g.name + "」"
+        }
+        text += "。"
+        return Text(text)
+            .font(.footnote)
+            .foregroundStyle(Theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.mint.opacity(0.08), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(Theme.mint.opacity(0.27), lineWidth: 1)
+            )
+    }
+
+    // MARK: Expense list (week / month / all)
+
+    private var listExpenses: [Expense] {
+        if listScope == "week" {
+            let p = ExpenseAnalytics.period(scope: "week")
+            return ExpenseAnalytics.inRange(store.state.expenses, start: p.start, end: p.end)
+        }
+        if listScope == "month" {
+            let p = ExpenseAnalytics.period(scope: "month")
+            return ExpenseAnalytics.inRange(store.state.expenses, start: p.start, end: p.end)
+        }
+        return store.state.expenses
+    }
+
+    private var groupedExpenses: [(date: String, items: [Expense])] {
+        let sorted = listExpenses.sorted { a, b in
+            a.date != b.date ? a.date > b.date : a.createdAt > b.createdAt
+        }
+        var order: [String] = []
+        var map: [String: [Expense]] = [:]
+        for e in sorted {
+            if map[e.date] == nil { order.append(e.date) }
+            map[e.date, default: []].append(e)
+        }
+        return order.map { (date: $0, items: map[$0] ?? []) }
+    }
+
+    private func listTitle() -> String {
+        if listScope == "week" { return "本周支出明细" }
+        if listScope == "month" { return "本月支出明细" }
+        return "全部支出明细"
+    }
+
+    private var expenseListCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("支出明细").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                Button {
+                    store.setRecordMode("expense")
+                    router.tab = .home
+                } label: {
+                    Text("＋ 记一笔花钱")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.coral)
+                }
+                .buttonStyle(.plain)
+            }
+            HStack(spacing: 8) {
+                listScopeChip("week", "本周")
+                listScopeChip("month", "本月")
+                listScopeChip("all", "全部")
+                Spacer(minLength: 0)
+            }
+            if listExpenses.isEmpty {
+                VStack(spacing: 6) {
+                    Text("🧾").font(.title2)
+                    Text(listTitle().replacingOccurrences(of: "明细", with: "没有记录"))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.subtext)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+            } else {
+                ForEach(groupedExpenses, id: \.date) { group in
+                    HStack {
+                        Text(groupHeader(group.date))
+                            .font(.caption)
+                            .foregroundStyle(Theme.subtext)
+                        Spacer()
+                        Text("−" + Money.s(ExpenseAnalytics.sum(group.items)))
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.coral)
+                    }
+                    .padding(.top, 4)
+                    ForEach(group.items) { e in
+                        Button {
+                            editingExpense = e
+                        } label: {
+                            expenseRow(e)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Text("点任意一笔可以编辑或删除（删除后 5 秒内可在底部点「撤回」恢复）。")
+                .font(.caption2)
+                .foregroundStyle(Theme.subtext)
+        }
+        .card()
+    }
+
+    private func listScopeChip(_ scope: String, _ title: String) -> some View {
+        let on = listScope == scope
+        return Button {
+            listScope = scope
+        } label: {
+            Text(title)
+                .font(.caption.weight(on ? .semibold : .regular))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(on ? Theme.coral.opacity(0.14) : Color.clear, in: Capsule())
+                .overlay(Capsule().stroke(on ? Theme.coral.opacity(0.5) : Theme.stroke, lineWidth: 1))
+                .foregroundStyle(on ? Theme.coral : Theme.subtext)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func groupHeader(_ date: String) -> String {
+        let cal = Calendar(identifier: .gregorian)
+        var text = DayDate.mdLabel(date)
+        if let d = DayDate.parse(date) {
+            let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+            let wd = cal.component(.weekday, from: d)
+            if wd >= 1 && wd <= 7 { text += " · " + names[wd - 1] }
+        }
+        return text
+    }
+
+    private func expenseRow(_ e: Expense) -> some View {
+        HStack(spacing: 10) {
+            Text(LedgerExpenseCats.icon(e.category))
+                .font(.system(size: 14, weight: .bold))
+                .frame(width: 30, height: 30)
+                .background(Theme.coral.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(Theme.coral.opacity(0.22), lineWidth: 1)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(e.note.isEmpty ? e.category : e.note)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text(LedgerExpenseCats.necessityShort(e.necessity))
+                        .font(.system(size: 9.5, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.necessityColor(e.necessity).opacity(0.14), in: Capsule())
+                        .overlay(Capsule().stroke(Theme.necessityColor(e.necessity).opacity(0.3), lineWidth: 1))
+                        .foregroundStyle(Theme.necessityColor(e.necessity))
+                }
+                Text(e.category + " · " + DayDate.mdLabel(e.date))
+                    .font(.caption2)
+                    .foregroundStyle(Theme.subtext)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text("−" + Money.s(e.amount))
+                .font(.footnote.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.coral)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - 6-period expense bar chart (Swift Charts)
+
+struct ExpenseBarChartView: View {
+    let buckets: [ExpenseBucket]
+
+    private var labels: [String] { buckets.map { $0.label } }
+
+    private var yHigh: Double {
+        let high = buckets.map { $0.total }.max() ?? 0
+        return high > 0 ? high : 1
+    }
+
+    var body: some View {
+        Chart {
+            ForEach(buckets) { b in
+                BarMark(x: .value("周期", b.label), y: .value("支出", b.total))
+                    .foregroundStyle(b.isCurrent ? Theme.coral : Theme.coral2.opacity(0.6))
+                    .cornerRadius(4)
+            }
+        }
+        .chartXScale(domain: labels)
+        .chartYScale(domain: 0...yHigh)
+        .chartXAxis {
+            AxisMarks(values: .automatic) { value in
+                AxisValueLabel {
+                    if let s = value.as(String.self) {
+                        Text(s)
+                            .font(.caption2)
+                            .foregroundStyle(s == labels.last ? Theme.coral : Theme.subtext)
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine().foregroundStyle(Color.white.opacity(0.10))
+                AxisValueLabel {
+                    if let v = value.as(Double.self) {
+                        Text(Money.shortNum(v)).font(.caption2).foregroundStyle(Theme.subtext)
+                    }
+                }
+            }
+        }
+        .frame(height: 190)
+    }
+}
+
+// MARK: - Category breakdown (expense)
+
+struct ExpenseCategoryView: View {
+    let rows: [ExpenseCategoryStat]
+    let total: Double
+    let count: Int
+
+    private let colors: [Color] = [
+        Theme.coral, Theme.gold, Theme.sky,
+        Color(hex: 0xff8f8f), Color(hex: 0xc9a7ff),
+        Color(hex: 0xa8e0b0), Color(hex: 0xffb56b)
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(rows.indices, id: \.self) { idx in
+                let row = rows[idx]
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(LedgerExpenseCats.icon(row.name) + " " + row.name)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(Money.s(row.amount) + " · " + pctText(row.pct))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.subtext)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.barTrack)
+                            Capsule()
+                                .fill(colors[idx % colors.count])
+                                .frame(width: max(0, min(1, row.pct / 100)) * geo.size.width)
+                        }
+                    }
+                    .frame(height: 8)
+                }
+            }
+            Text("支出合计 " + Money.s(total) + " · 共 \(count) 笔")
+                .font(.caption2)
+                .foregroundStyle(Theme.subtext)
+        }
+    }
+
+    private func pctText(_ p: Double) -> String {
+        let safe = p.isFinite ? p : 0
+        let r = (safe * 10).rounded() / 10
+        if r == r.rounded() { return String(Int(r)) + "%" }
+        return String(format: "%.1f%%", r)
+    }
+}
+
+// MARK: - Necessity stacked bar + lines
+
+struct NecessityBreakdownView: View {
+    let analysis: ExpenseAnalysis
+
+    private var items: [(key: String, label: String, color: Color)] {
+        [
+            ("need", LedgerExpenseCats.necessityLabel("need"), Theme.need),
+            ("flex", LedgerExpenseCats.necessityLabel("flex"), Theme.flex),
+            ("want", LedgerExpenseCats.necessityLabel("want"), Theme.want)
+        ]
+    }
+
+    private func amount(_ key: String) -> Double {
+        key == "need" ? analysis.needAmount : (key == "flex" ? analysis.flexAmount : analysis.wantAmount)
+    }
+
+    private func pct(_ key: String) -> Double {
+        key == "need" ? analysis.needPct : (key == "flex" ? analysis.flexPct : analysis.wantPct)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    ForEach(items, id: \.key) { it in
+                        let p = max(0, min(100, pct(it.key)))
+                        Rectangle()
+                            .fill(it.color)
+                            .frame(width: geo.size.width * CGFloat(p / 100))
+                    }
+                }
+                .background(Theme.barTrack)
+                .clipShape(Capsule())
+            }
+            .frame(height: 12)
+
+            VStack(spacing: 9) {
+                ForEach(items, id: \.key) { it in
+                    HStack(spacing: 8) {
+                        Circle().fill(it.color).frame(width: 9, height: 9)
+                        Text(it.label)
+                            .font(.caption)
+                            .foregroundStyle(Theme.subtext)
+                        Spacer()
+                        Text(Money.s(amount(it.key)))
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.text)
+                        Text(pctText(pct(it.key)))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.subtext)
+                            .frame(width: 46, alignment: .trailing)
+                    }
+                }
+            }
+        }
+    }
+
+    private func pctText(_ p: Double) -> String {
+        let safe = p.isFinite ? p : 0
+        let r = (safe * 10).rounded() / 10
+        if r == r.rounded() { return String(Int(r)) + "%" }
+        return String(format: "%.1f%%", r)
+    }
+}
+
+// MARK: - Expense editor sheet
+
+struct ExpenseEditorView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let expense: Expense
+
+    @State private var amountText = ""
+    @State private var category = "其他"
+    @State private var necessity = "flex"
+    @State private var date = Date()
+    @State private var note = ""
+    @State private var loaded = false
+    @State private var showDeleteConfirm = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("支出") {
+                    TextField("金额", text: $amountText)
+                        .keyboardType(.decimalPad)
+                    Picker("分类", selection: $category) {
+                        ForEach(LedgerExpenseCats.categories, id: \.self) { c in
+                            Text(c).tag(c)
+                        }
+                    }
+                    .onChange(of: category) { newValue in
+                        necessity = LedgerExpenseCats.defaultNecessity(newValue)
+                    }
+                    Picker("属性", selection: $necessity) {
+                        ForEach(LedgerExpenseCats.necessityKeys, id: \.self) { k in
+                            Text(LedgerExpenseCats.necessityLabel(k)).tag(k)
+                        }
+                    }
+                    DatePicker("日期", selection: $date, in: ...Date(), displayedComponents: .date)
+                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                    TextField("备注", text: $note)
+                        .onChange(of: note) { newValue in
+                            if newValue.count > 30 { note = String(newValue.prefix(30)) }
+                        }
+                }
+                Section {
+                    Button("删除这笔支出", role: .destructive) {
+                        showDeleteConfirm = true
+                    }
+                } footer: {
+                    Text("换分类会自动带出默认属性，仍可手动改选。删除后 5 秒内可在底部点「撤回」恢复。")
+                }
+            }
+            .navigationTitle("编辑支出")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                        .foregroundStyle(Theme.mint)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                        .foregroundStyle(Theme.mint)
+                }
+            }
+            .onAppear { load() }
+            .confirmationDialog("删除这笔支出？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button("删除", role: .destructive) {
+                    store.deleteExpense(expense.id)
+                    dismiss()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除后 5 秒内可以在底部点「撤回」恢复。")
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        amountText = Money.plain(expense.amount)
+        category = expense.category
+        necessity = expense.necessity
+        date = DayDate.parse(expense.date) ?? Date()
+        note = expense.note
+    }
+
+    private func save() {
+        let amt = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        guard amt > 0 else {
+            store.showToast("金额要大于 0")
+            return
+        }
+        var e = expense
+        e.amount = Money.round2(amt)
+        e.category = category
+        e.necessity = necessity
+        e.date = DayDate.string(from: date)
+        e.note = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        store.updateExpense(e)
+        dismiss()
+    }
+}
+
+// MARK: - Monthly budget editor sheet
+
+struct BudgetEditorView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var loaded = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("每月支出预算（元）") {
+                    TextField("例如：5000", text: $text)
+                        .keyboardType(.decimalPad)
+                }
+                Section {
+                    Text("只用来在「统计 → 花钱」里显示进度和剩余额度，不会限制你记账；留空保存就是取消预算。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+                }
+            }
+            .navigationTitle("每月支出预算")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                        .foregroundStyle(Theme.mint)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                        .foregroundStyle(Theme.mint)
+                }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                if let b = store.state.monthlyExpenseBudget, b > 0 {
+                    text = Money.plain(b)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func save() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty {
+            store.setMonthlyExpenseBudget(nil)
+            dismiss()
+            return
+        }
+        guard let v = Double(t), v > 0 else {
+            store.showToast("预算要大于 0")
+            return
+        }
+        store.setMonthlyExpenseBudget(v)
+        dismiss()
+    }
+}

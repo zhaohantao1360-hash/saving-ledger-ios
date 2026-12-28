@@ -32,6 +32,7 @@ struct SettingsView: View {
     @FocusState private var focusIdx: Int?
 
     @State private var showNewGoal = false
+    @State private var showBudgetEditor = false
     @State private var editGoal: Goal?
     @State private var deleteTarget: Goal?
     @State private var showDeleteAlert = false
@@ -64,6 +65,7 @@ struct SettingsView: View {
                         VStack(spacing: 14) {
                             quickCard
                             goalCard
+                            budgetCard
                         }
                         .frame(maxWidth: .infinity, alignment: .top)
                         VStack(spacing: 14) {
@@ -77,6 +79,7 @@ struct SettingsView: View {
                     VStack(spacing: 14) {
                         quickCard
                         goalCard
+                        budgetCard
                         backupCard
                         dataCard
                         aboutCard
@@ -99,6 +102,9 @@ struct SettingsView: View {
         .onAppear { loadQuick() }
         .sheet(isPresented: $showNewGoal) {
             GoalEditorView(goal: nil)
+        }
+        .sheet(isPresented: $showBudgetEditor) {
+            BudgetEditorView()
         }
         .sheet(item: $editGoal) { g in
             GoalEditorView(goal: g)
@@ -288,6 +294,37 @@ struct SettingsView: View {
         .card()
     }
 
+    // MARK: Monthly expense budget (v2.2)
+
+    private var budgetCard: some View {
+        let budget = store.state.monthlyExpenseBudget ?? 0
+        let mp = ExpenseAnalytics.period(scope: "month")
+        let spent = ExpenseAnalytics.sum(ExpenseAnalytics.inRange(store.state.expenses, start: mp.start, end: mp.end))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("每月支出预算")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Button {
+                    showBudgetEditor = true
+                } label: {
+                    Text(budget > 0 ? "修改预算 ›" : "设置预算 ›")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.coral)
+                }
+                .buttonStyle(.plain)
+            }
+            Text(budget > 0 ? "每月支出预算 " + Money.s(budget) + "，在「统计 → 花钱」里看本月进度和剩余额度。" : "还没设置每月支出预算。设一个数，花钱统计里就能看到进度条和剩余额度；不设也不影响记账。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+                .fixedSize(horizontal: false, vertical: true)
+            kvRow("本月已花", Money.s(spent))
+            kvRow("每月预算", budget > 0 ? Money.s(budget) : "未设置")
+        }
+        .card()
+    }
+
     // MARK: Backup & export
 
     private var backupCard: some View {
@@ -300,14 +337,17 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.subtext)
 
             backupRow(title: "导出 JSON 备份",
-                      subtitle: "目标、流水、挑战、定投计划和冷静池全都在里面，和网页版 v2.1 格式互通",
+                      subtitle: "目标、流水、挑战、定投计划、冷静池和日常支出全都在里面，和网页版 v2.2 格式互通",
                       action: exportJSON)
             backupRow(title: "导入 JSON 备份",
-                      subtitle: "支持本 App、网页版 v2.1 / v2 和旧版 v1 备份；先校验，再让你确认覆盖",
+                      subtitle: "支持本 App、网页版 v2.2 / v2.1 / v2 和旧版 v1 备份；先校验，再让你确认覆盖",
                       action: { showImporter = true })
             backupRow(title: "导出 CSV 表格",
-                      subtitle: "带 UTF-8 BOM，Excel 打开中文不乱码",
+                      subtitle: "存钱流水，带 UTF-8 BOM，Excel 打开中文不乱码",
                       action: exportCSV)
+            backupRow(title: "导出支出 CSV 表格",
+                      subtitle: "日期、分类、属性、金额、备注",
+                      action: exportExpenseCSV)
         }
         .card()
     }
@@ -366,6 +406,16 @@ struct SettingsView: View {
         showExporter = true
     }
 
+    private func exportExpenseCSV() {
+        focusIdx = nil
+        let csv = store.makeExpenseCSV()
+        exportDoc = TextFileDocument(data: Data(csv.utf8))
+        exportType = .commaSeparatedText
+        exportName = "saving-ledger-expenses-" + DayDate.todayStr()
+        exportToastText = "支出 CSV 已导出"
+        showExporter = true
+    }
+
     private func handleImport(_ url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
@@ -421,7 +471,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             kvRow("版本", store.appVersionText)
             kvRow("存储位置", "本机（UserDefaults）")
-            kvRow("内容", "\(store.state.records.count) 笔记录 · \(store.state.goals.count) 个目标 · \(store.state.recurringPlans.count) 个定投")
+            kvRow("内容", "\(store.state.records.count) 笔记录 · \(store.state.goals.count) 个目标 · \(store.state.recurringPlans.count) 个定投 · \(store.state.expenses.count) 笔支出")
             kvRow("最早记录", store.firstRecordDateText)
 
             Button {
@@ -485,7 +535,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             kvRow("版本", "存钱小账本 " + store.appVersionText)
             kvRow("设备", "iPhone + iPad 通用 · iOS 16.0+")
-            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.1 新增：周期定投计划（到日子一键确认存入）、24 小时冷静池（想买先放一放）、目标小里程碑进度。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
+            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.2 新增：日常支出记账（存入/取出/花钱）、语音记账与一句话自然语言解析（本地规则）、每周每月花钱统计、哪笔钱可以花可以省分析、每月支出预算。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
                 .font(.caption)
                 .foregroundStyle(Theme.subtext)
                 .fixedSize(horizontal: false, vertical: true)

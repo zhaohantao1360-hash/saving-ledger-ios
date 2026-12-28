@@ -94,12 +94,14 @@ struct LedgerStateV2: Codable, Equatable {
     var meta: LedgerMeta
     var recurringPlans: [RecurringPlan]
     var cooldownItems: [CooldownItem]
+    var expenses: [Expense]
+    var monthlyExpenseBudget: Double?
 
     enum CodingKeys: String, CodingKey {
-        case version, goals, activeGoalId, records, settings, challenges, meta, recurringPlans, cooldownItems
+        case version, goals, activeGoalId, records, settings, challenges, meta, recurringPlans, cooldownItems, expenses, monthlyExpenseBudget
     }
 
-    init(version: Int, goals: [Goal], activeGoalId: String, records: [LedgerRecord], settings: LedgerSettings, challenges: Challenges, meta: LedgerMeta, recurringPlans: [RecurringPlan] = [], cooldownItems: [CooldownItem] = []) {
+    init(version: Int, goals: [Goal], activeGoalId: String, records: [LedgerRecord], settings: LedgerSettings, challenges: Challenges, meta: LedgerMeta, recurringPlans: [RecurringPlan] = [], cooldownItems: [CooldownItem] = [], expenses: [Expense] = [], monthlyExpenseBudget: Double? = nil) {
         self.version = version
         self.goals = goals
         self.activeGoalId = activeGoalId
@@ -109,9 +111,11 @@ struct LedgerStateV2: Codable, Equatable {
         self.meta = meta
         self.recurringPlans = recurringPlans
         self.cooldownItems = cooldownItems
+        self.expenses = expenses
+        self.monthlyExpenseBudget = monthlyExpenseBudget
     }
 
-    /// v2.0 backups lack the v2.1 arrays — decode them as empty instead of failing.
+    /// v2.0 / v2.1 backups lack the v2.2 expense fields — decode them as empty / nil instead of failing.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 2
@@ -126,6 +130,8 @@ struct LedgerStateV2: Codable, Equatable {
         meta = try c.decodeIfPresent(LedgerMeta.self, forKey: .meta) ?? LedgerMeta(createdAt: Date().timeIntervalSince1970 * 1000, migratedFromV1: nil, migratedAt: nil)
         recurringPlans = try c.decodeIfPresent([RecurringPlan].self, forKey: .recurringPlans) ?? []
         cooldownItems = try c.decodeIfPresent([CooldownItem].self, forKey: .cooldownItems) ?? []
+        expenses = try c.decodeIfPresent([Expense].self, forKey: .expenses) ?? []
+        monthlyExpenseBudget = (try? c.decodeIfPresent(Double.self, forKey: .monthlyExpenseBudget)) ?? nil
     }
 
     static func defaultState() -> LedgerStateV2 {
@@ -440,6 +446,43 @@ extension LedgerStateV2 {
                                               createdAt: created, expiresAt: expires, status: status, resolvedAt: resolved))
         }
 
+        // Expenses (v2.2; missing in v2.0 / v2.1 backups → empty)
+        let expRaw = (root["expenses"] as? [Any]) ?? []
+        var expenses: [Expense] = []
+        var seenExp = Set<String>()
+        for anyE in expRaw {
+            guard let e = anyE as? [String: Any] else { continue }
+            let rawAmount = doubleValue(e["amount"])
+            let amount = (rawAmount.isFinite && rawAmount > 0) ? Money.round2(rawAmount) : 0
+            guard amount > 0 else { continue }
+            let rawCat = ((e["category"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let category = String((rawCat.isEmpty ? "其他" : rawCat).prefix(20))
+            let necRaw = (e["necessity"] as? String) ?? ""
+            let necessity = LedgerExpenseCats.necessityKeys.contains(necRaw) ? necRaw : LedgerExpenseCats.defaultNecessity(category)
+            let created = tidyDateStr(e["createdAt"])
+            let dateRaw = (e["date"] as? String) ?? ""
+            let date: String
+            if DayDate.isValid(dateRaw) {
+                date = dateRaw
+            } else if let dt = ISODate.parse(created) {
+                date = DayDate.string(from: dt)
+            } else {
+                date = DayDate.todayStr()
+            }
+            let note = String(((e["note"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+            var eid = stringValue(e["id"], fallback: UUID().uuidString)
+            while eid.isEmpty || seenExp.contains(eid) { eid = UUID().uuidString }
+            seenExp.insert(eid)
+            expenses.append(Expense(id: eid, amount: amount, category: category, necessity: necessity, date: date, note: note, createdAt: created))
+        }
+
+        // Monthly expense budget (v2.2 optional; absent / invalid → nil)
+        var budget: Double? = nil
+        if let rawBudget = root["monthlyExpenseBudget"], !(rawBudget is NSNull), !(rawBudget is Bool) {
+            let v = doubleValue(rawBudget)
+            if v.isFinite && v > 0 { budget = Money.round2(v) }
+        }
+
         return LedgerStateV2(
             version: 2,
             goals: goals,
@@ -452,7 +495,9 @@ extension LedgerStateV2 {
             ),
             meta: meta,
             recurringPlans: recurringPlans,
-            cooldownItems: cooldownItems
+            cooldownItems: cooldownItems,
+            expenses: expenses,
+            monthlyExpenseBudget: budget
         )
     }
 

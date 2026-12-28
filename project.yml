@@ -23,14 +23,36 @@ targets:
       - path: SettingsView.swift
       - path: PlansView.swift
       - path: CooldownView.swift
+      - path: Expense.swift
+      - path: ExpenseView.swift
       - path: Assets.xcassets
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: "存钱"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSMicrophoneUsageDescription: "用于语音记账，将你说的话识别为支出或存钱记录"
+        NSSpeechRecognitionUsageDescription: "用于将中文语音转为文字并自动解析金额、分类和日期"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhaohantao.savingledger
         PRODUCT_NAME: SavingLedger
         INFOPLIST_FILE: Info.plist
-        MARKETING_VERSION: "2.1.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "2.2.0"
+        CURRENT_PROJECT_VERSION: "4"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual

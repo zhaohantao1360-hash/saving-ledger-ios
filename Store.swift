@@ -21,6 +21,9 @@ final class Store: ObservableObject {
         didSet { persist() }
     }
     @Published var draft: RecordDraft = RecordDraft()
+    @Published var recordMode: String = "in"   // "in" | "out" | "expense" (v2.2)
+    @Published var expenseDraft: ExpenseDraft = ExpenseDraft()
+    @Published var voicePreview: VoiceParseResult?
     @Published var toast: ToastMessage?
     @Published var celebrating: String?
     @Published var pendingImport: PendingImport?
@@ -137,6 +140,16 @@ final class Store: ObservableObject {
         return Money.round2(s)
     }
 
+    var weekExpenseNow: Double {
+        let p = ExpenseAnalytics.period(scope: "week")
+        return ExpenseAnalytics.sum(ExpenseAnalytics.inRange(state.expenses, start: p.start, end: p.end))
+    }
+
+    var monthExpenseNow: Double {
+        let p = ExpenseAnalytics.period(scope: "month")
+        return ExpenseAnalytics.sum(ExpenseAnalytics.inRange(state.expenses, start: p.start, end: p.end))
+    }
+
     var streakDays: Int {
         var set = Set<String>()
         for r in state.records where !r.isOut {
@@ -210,6 +223,185 @@ final class Store: ObservableObject {
         if !cats.contains(draft.category) {
             draft.category = cats.first ?? "其他"
         }
+        voicePreview = nil
+    }
+
+    // MARK: - v2.2 Record mode & expense draft
+
+    func setRecordMode(_ mode: String) {
+        let m = (mode == "out" || mode == "expense") ? mode : "in"
+        recordMode = m
+        voicePreview = nil
+        if m == "expense" {
+            if !LedgerExpenseCats.categories.contains(expenseDraft.category) {
+                expenseDraft.category = "餐饮"
+                expenseDraft.necessity = LedgerExpenseCats.defaultNecessity("餐饮")
+            }
+        } else {
+            draft.type = m
+            let cats = LedgerCats.forType(m)
+            if !cats.contains(draft.category) {
+                draft.category = cats.first ?? "其他"
+            }
+        }
+    }
+
+    func resetExpenseDraft(keepCategory: Bool = true) {
+        expenseDraft.amount = ""
+        expenseDraft.note = ""
+        expenseDraft.date = Date()
+        if !keepCategory {
+            expenseDraft.category = "餐饮"
+            expenseDraft.necessity = LedgerExpenseCats.defaultNecessity("餐饮")
+        }
+        voicePreview = nil
+    }
+
+    @discardableResult
+    func addExpense(amount: Double, category: String, necessity: String, dateStr: String, note: String) -> Bool {
+        let amt = Money.round2(amount)
+        guard amt.isFinite, amt > 0 else {
+            showToast("先填一个金额")
+            return false
+        }
+        let cleanDate = DayDate.isValid(dateStr) ? dateStr : DayDate.todayStr()
+        let cleanCat = category.isEmpty ? "其他" : category
+        let cleanNec = LedgerExpenseCats.necessityKeys.contains(necessity) ? necessity : LedgerExpenseCats.defaultNecessity(cleanCat)
+        let cleanNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        let item = Expense(id: UUID().uuidString, amount: amt, category: String(cleanCat.prefix(20)), necessity: cleanNec, date: cleanDate, note: cleanNote, createdAt: ISODate.nowString())
+        var s = state
+        s.expenses.append(item)
+        state = s
+        voicePreview = nil
+        showToast("已记下支出 " + Money.s(amt))
+        return true
+    }
+
+    @discardableResult
+    func submitExpenseDraft() -> Bool {
+        let amt = Double(expenseDraft.amount.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        let ok = addExpense(amount: amt, category: expenseDraft.category, necessity: expenseDraft.necessity, dateStr: DayDate.string(from: expenseDraft.date), note: expenseDraft.note)
+        if ok { resetExpenseDraft() }
+        return ok
+    }
+
+    @discardableResult
+    func submitRecordForm() -> Bool {
+        if recordMode == "expense" { return submitExpenseDraft() }
+        let ok = submitDraft()
+        if ok { voicePreview = nil }
+        return ok
+    }
+
+    func updateExpense(_ e: Expense) {
+        guard let idx = state.expenses.firstIndex(where: { $0.id == e.id }) else { return }
+        var s = state
+        var clean = e
+        clean.amount = Money.round2(max(0, e.amount))
+        clean.note = String(e.note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        if !DayDate.isValid(clean.date) { clean.date = DayDate.todayStr() }
+        if !LedgerExpenseCats.necessityKeys.contains(clean.necessity) {
+            clean.necessity = LedgerExpenseCats.defaultNecessity(clean.category)
+        }
+        s.expenses[idx] = clean
+        state = s
+        showToast("已保存")
+    }
+
+    func deleteExpense(_ id: String) {
+        guard let idx = state.expenses.firstIndex(where: { $0.id == id }) else { return }
+        var s = state
+        let item = s.expenses.remove(at: idx)
+        state = s
+        showToast("已删除 1 笔支出", actionLabel: "撤回", duration: 5.0) { [weak self] in
+            guard let self else { return }
+            var cur = self.state
+            let pos = min(max(0, idx), cur.expenses.count)
+            cur.expenses.insert(item, at: pos)
+            self.state = cur
+            self.showToast("已恢复")
+        }
+    }
+
+    func setMonthlyExpenseBudget(_ value: Double?) {
+        var s = state
+        if let v = value, v.isFinite, v > 0 {
+            s.monthlyExpenseBudget = Money.round2(v)
+            state = s
+            showToast("每月预算已设为 " + Money.s(v))
+        } else {
+            s.monthlyExpenseBudget = nil
+            state = s
+            showToast("已取消每月预算")
+        }
+    }
+
+    func applyVoiceResult(_ res: VoiceParseResult) {
+        guard res.ok else { return }
+        voicePreview = res
+        let parsedDate = DayDate.parse(res.date) ?? Date()
+        if res.kind == "expense" {
+            recordMode = "expense"
+            expenseDraft = ExpenseDraft(amount: Money.plain(res.amount),
+                                        category: res.category,
+                                        necessity: res.necessity ?? LedgerExpenseCats.defaultNecessity(res.category),
+                                        date: parsedDate,
+                                        note: res.note)
+        } else if res.kind == "deposit" {
+            recordMode = "in"
+            draft.type = "in"
+            draft.amount = Money.plain(res.amount)
+            draft.category = LedgerCats.income.contains(res.category) ? res.category : "其他"
+            draft.date = parsedDate
+            draft.note = res.note
+            draft.goalId = state.activeGoalId
+        } else {
+            recordMode = "out"
+            draft.type = "out"
+            draft.amount = Money.plain(res.amount)
+            draft.category = LedgerCats.expense.contains(res.category) ? res.category : "临时周转"
+            draft.date = parsedDate
+            draft.note = res.note
+            draft.goalId = state.activeGoalId
+        }
+    }
+
+    func dismissVoicePreview() {
+        voicePreview = nil
+    }
+
+    func analysisCoolDown(expenseId: String, fallback: ExpenseTopItem?) {
+        var chosen: Expense? = state.expenses.first { $0.id == expenseId }
+        if chosen == nil, let f = fallback { chosen = state.expenses.first { $0.id == f.id } }
+        guard let e = chosen else {
+            showToast("这个周期没有可省项")
+            return
+        }
+        let title = String((e.note.isEmpty ? e.category : e.note).prefix(20))
+        _ = addCooldownItem(title: title, amount: e.amount, hours: 24, goalId: currentGoal?.id ?? "")
+    }
+
+    @discardableResult
+    func transferSavings(_ amount: Double) -> Bool {
+        let amt = Money.round2(amount)
+        guard amt > 0 else { return false }
+        guard let g = currentGoal else {
+            showToast("先在「我的」里建一个目标")
+            return false
+        }
+        return addRecord(type: "in", amount: amt, note: "砍掉可省项转存", category: "省下消费", goalId: g.id, dateStr: DayDate.todayStr())
+    }
+
+    func makeExpenseCSV() -> String {
+        let rows = state.expenses.sorted { a, b in
+            a.date != b.date ? a.date < b.date : a.createdAt < b.createdAt
+        }
+        var lines = ["日期,分类,属性,金额,备注"]
+        for e in rows {
+            let cells = [e.date, e.category, LedgerExpenseCats.necessityShort(e.necessity), Money.plain(e.amount), e.note]
+            lines.append(cells.map(Store.csvCell).joined(separator: ","))
+        }
+        return "\u{FEFF}" + lines.joined(separator: "\r\n")
     }
 
     func switchActiveGoal(_ id: String) {
@@ -930,8 +1122,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.1.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
         return "v\(short) (\(build))"
     }
 }

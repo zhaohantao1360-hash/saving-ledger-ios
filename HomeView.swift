@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var router: AppRouter
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var showNewGoal = false
 
@@ -17,7 +18,10 @@ struct HomeView: View {
                     if isRegular {
                         HStack(alignment: .top, spacing: 18) {
                             VStack(spacing: 14) {
-                                heroCard
+                                HStack(alignment: .top, spacing: 11) {
+                                    heroCard
+                                    spendCard
+                                }
                                 goalChips
                                 goalSection
                             }
@@ -30,7 +34,10 @@ struct HomeView: View {
                         }
                     } else {
                         VStack(spacing: 14) {
-                            heroCard
+                            HStack(alignment: .top, spacing: 11) {
+                                heroCard
+                                spendCard
+                            }
                             goalChips
                             goalSection
                             RecordFormCard()
@@ -59,7 +66,7 @@ struct HomeView: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.subtext)
             Text(Money.s(store.totalActiveSaved))
-                .font(.system(size: isRegular ? 40 : 34, weight: .heavy, design: .rounded))
+                .font(.system(size: isRegular ? 34 : 30, weight: .heavy, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
@@ -80,7 +87,7 @@ struct HomeView: View {
                         .background(Theme.gold.opacity(0.16), in: Capsule())
                         .foregroundStyle(Theme.gold)
                 } else {
-                    Text("\(store.activeGoals.count) 个目标 · 目标合计 \(Money.s(store.totalTargetActive))")
+                    Text("\(store.activeGoals.count) 个目标")
                         .font(.caption)
                         .foregroundStyle(Theme.subtext)
                         .lineLimit(1)
@@ -88,7 +95,48 @@ struct HomeView: View {
                 Spacer(minLength: 0)
             }
         }
-        .card()
+        .card(padding: 16)
+        .frame(minHeight: 118, alignment: .topLeading)
+    }
+
+    // MARK: Spend summary (v2.2: 本月花出 / 本周花出)
+
+    private var spendCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("本月花出")
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+            Text(Money.s(store.monthExpenseNow))
+                .font(.system(size: 25, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Theme.coral)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+            Text("本周 " + Money.s(store.weekExpenseNow))
+                .font(.caption2)
+                .foregroundStyle(Theme.subtext)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Button {
+                router.statsSection = "expense"
+                router.tab = .stats
+            } label: {
+                Text("花钱统计 ›")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.coral)
+            }
+            .buttonStyle(.plain)
+        }
+        .card(padding: 16)
+        .frame(minHeight: 118, alignment: .topLeading)
+        .background(
+            LinearGradient(colors: [Theme.coral.opacity(0.12), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Theme.coral.opacity(0.22), lineWidth: 1)
+        )
     }
 
     // MARK: Goal chips
@@ -392,44 +440,53 @@ struct MilestoneRow: View {
 struct RecordFormCard: View {
     @EnvironmentObject private var store: Store
     @FocusState private var focused: Field?
+    @State private var showVoice = false
 
     enum Field { case amount, note }
 
+    private var isExpense: Bool { store.recordMode == "expense" }
+
+    private var titleText: String {
+        if store.recordMode == "expense" { return "记一笔花钱" }
+        return store.recordMode == "out" ? "记一笔取出" : "记一笔存入"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(store.draft.type == "out" ? "记一笔取出" : "记一笔存入")
+            HStack(spacing: 8) {
+                Text(titleText)
                     .font(.headline)
                     .foregroundStyle(Theme.text)
-                Spacer()
+                Spacer(minLength: 4)
+                Button {
+                    focused = nil
+                    showVoice = true
+                } label: {
+                    Text("🎤 语音记账")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.coral.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().stroke(Theme.coral.opacity(0.4), lineWidth: 1))
+                        .foregroundStyle(Theme.coral)
+                }
+                .buttonStyle(.plain)
                 Text(DayDate.monthLabelNow())
                     .font(.caption2)
                     .foregroundStyle(Theme.subtext)
             }
 
             typeSegment
-            amountRow
-            quickRow
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("分类").font(.caption).foregroundStyle(Theme.subtext)
-                FlowLayout(spacing: 8) {
-                    ForEach(LedgerCats.forType(store.draft.type), id: \.self) { cat in
-                        ChipButton(title: cat,
-                                   isOn: store.draft.category == cat,
-                                   tint: store.draft.type == "out" ? Theme.out : Theme.mint) {
-                            store.draft.category = cat
-                        }
-                    }
-                }
+            if let preview = store.voicePreview {
+                voicePreviewBar(preview)
             }
 
-            if store.activeGoals.count > 1 {
-                goalPicker
+            if isExpense {
+                expenseForm
+            } else {
+                savingsForm
             }
-
-            dateAndNote
-            submitButton
         }
         .card()
         .toolbar {
@@ -438,15 +495,70 @@ struct RecordFormCard: View {
                 Button("完成") { focused = nil }
             }
         }
+        .sheet(isPresented: $showVoice) {
+            VoiceRecordView()
+        }
     }
+
+    // MARK: Voice preview (preview before saving)
+
+    private func voicePreviewBar(_ preview: VoiceParseResult) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("🎤 识别：" + preview.previewText)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.coral)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button {
+                    focused = nil
+                    _ = store.submitRecordForm()
+                } label: {
+                    Text("确认记账")
+                        .font(.footnote.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Theme.coral, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(Color(hex: 0x2a1204))
+                }
+                .buttonStyle(.plain)
+                Button {
+                    store.dismissVoicePreview()
+                } label: {
+                    Text("改一改")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(Theme.stroke, lineWidth: 1)
+                        )
+                        .foregroundStyle(Theme.text)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.coral.opacity(0.4), lineWidth: 1)
+        )
+    }
+
+    // MARK: 3-way segment (存入 / 取出 / 花钱)
 
     private var typeSegment: some View {
         HStack(spacing: 0) {
-            segmentButton(title: "存入", active: store.draft.type != "out", tint: Theme.mint) {
-                store.setDraftType("in")
+            segmentButton(title: "存入", active: store.recordMode == "in", tint: Theme.mint) {
+                store.setRecordMode("in")
             }
-            segmentButton(title: "取出", active: store.draft.type == "out", tint: Theme.out) {
-                store.setDraftType("out")
+            segmentButton(title: "取出", active: store.recordMode == "out", tint: Theme.out) {
+                store.setRecordMode("out")
+            }
+            segmentButton(title: "花钱", active: store.recordMode == "expense", tint: Theme.coral) {
+                store.setRecordMode("expense")
             }
         }
         .padding(3)
@@ -465,6 +577,34 @@ struct RecordFormCard: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: Savings form (存入 / 取出)
+
+    @ViewBuilder
+    private var savingsForm: some View {
+        amountRow
+        quickRow
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("分类").font(.caption).foregroundStyle(Theme.subtext)
+            FlowLayout(spacing: 8) {
+                ForEach(LedgerCats.forType(store.recordMode), id: \.self) { cat in
+                    ChipButton(title: cat,
+                               isOn: store.draft.category == cat,
+                               tint: store.recordMode == "out" ? Theme.out : Theme.mint) {
+                        store.draft.category = cat
+                    }
+                }
+            }
+        }
+
+        if store.activeGoals.count > 1 {
+            goalPicker
+        }
+
+        dateAndNote
+        savingsSubmitButton
+    }
+
     private var amountRow: some View {
         HStack(spacing: 8) {
             Text("¥")
@@ -472,7 +612,8 @@ struct RecordFormCard: View {
                 .foregroundStyle(Theme.subtext)
             TextField("0", text: $store.draft.amount)
                 .keyboardType(.decimalPad)
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .multilineTextAlignment(.center)
+                .font(.system(size: 30, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(Theme.text)
                 .focused($focused, equals: .amount)
@@ -485,15 +626,17 @@ struct RecordFormCard: View {
     private var quickRow: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
             ForEach(store.state.settings.quick.indices, id: \.self) { idx in
-                quickButton(store.state.settings.quick[idx])
+                quickButton(store.state.settings.quick[idx], warm: false)
             }
         }
     }
 
-    private func quickButton(_ v: Double) -> some View {
-        let on = store.draft.amount == Money.plain(v)
+    private func quickButton(_ v: Double, warm: Bool) -> some View {
+        let current = warm ? store.expenseDraft.amount : store.draft.amount
+        let on = current == Money.plain(v)
+        let tint = warm ? Theme.coral : Theme.mint
         return Button {
-            store.draft.amount = Money.plain(v)
+            if warm { store.expenseDraft.amount = Money.plain(v) } else { store.draft.amount = Money.plain(v) }
         } label: {
             Text("¥" + Money.plain(v))
                 .font(.footnote.weight(.medium))
@@ -502,12 +645,12 @@ struct RecordFormCard: View {
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .background(on ? Theme.mint.opacity(0.2) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(on ? tint.opacity(0.2) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(on ? Theme.mint.opacity(0.7) : Color.clear, lineWidth: 1)
+                        .stroke(on ? tint.opacity(0.7) : Color.clear, lineWidth: 1)
                 )
-                .foregroundStyle(on ? Theme.mint : Theme.text.opacity(0.9))
+                .foregroundStyle(on ? tint : Theme.text.opacity(0.9))
         }
         .buttonStyle(.plain)
     }
@@ -567,25 +710,144 @@ struct RecordFormCard: View {
         }
     }
 
-    private var submitLabel: String {
-        let base = store.draft.type == "out" ? "取出" : "存入"
+    private var savingsSubmitLabel: String {
+        let base = store.recordMode == "out" ? "取出" : "存入"
         if let amt = Double(store.draft.amount.trimmingCharacters(in: .whitespaces)), amt.isFinite, amt > 0 {
             return base + " " + Money.s(amt)
         }
         return base
     }
 
-    private var submitButton: some View {
+    private var savingsSubmitButton: some View {
         Button {
             focused = nil
-            _ = store.submitDraft()
+            _ = store.submitRecordForm()
         } label: {
-            Text(submitLabel)
+            Text(savingsSubmitLabel)
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(store.draft.type == "out" ? Theme.out : Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(store.recordMode == "out" ? Theme.out : Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(Color.black)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Expense form (花钱)
+
+    @ViewBuilder
+    private var expenseForm: some View {
+        HStack(spacing: 8) {
+            Text("¥")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(Theme.subtext)
+            TextField("0", text: $store.expenseDraft.amount)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.center)
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .focused($focused, equals: .amount)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
+            ForEach(LedgerExpenseCats.quick, id: \.self) { v in
+                quickButton(v, warm: true)
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("分类").font(.caption).foregroundStyle(Theme.subtext)
+            FlowLayout(spacing: 8) {
+                ForEach(LedgerExpenseCats.categories, id: \.self) { cat in
+                    ChipButton(title: cat, isOn: store.expenseDraft.category == cat, tint: Theme.coral) {
+                        store.expenseDraft.category = cat
+                        store.expenseDraft.necessity = LedgerExpenseCats.defaultNecessity(cat)
+                    }
+                }
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("这笔钱算什么").font(.caption).foregroundStyle(Theme.subtext)
+            HStack(spacing: 7) {
+                ForEach(LedgerExpenseCats.necessityKeys, id: \.self) { key in
+                    necessityButton(key)
+                }
+            }
+        }
+
+        VStack(spacing: 8) {
+            HStack {
+                Text("日期（可补记）").font(.caption).foregroundStyle(Theme.subtext)
+                Spacer()
+                DatePicker("", selection: $store.expenseDraft.date, in: ...Date(), displayedComponents: .date)
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            TextField("备注（可不填，如：奶茶）", text: $store.expenseDraft.note)
+                .focused($focused, equals: .note)
+                .padding(12)
+                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(Theme.text)
+                .onChange(of: store.expenseDraft.note) { newValue in
+                    if newValue.count > 30 {
+                        store.expenseDraft.note = String(newValue.prefix(30))
+                    }
+                }
+        }
+
+        expenseSubmitButton
+    }
+
+    private func necessityButton(_ key: String) -> some View {
+        let on = store.expenseDraft.necessity == key
+        let tint = Theme.necessityColor(key)
+        return Button {
+            store.expenseDraft.necessity = key
+        } label: {
+            Text(LedgerExpenseCats.necessityLabel(key))
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(on ? tint.opacity(0.2) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(on ? tint.opacity(0.7) : Theme.stroke, lineWidth: 1)
+                )
+                .foregroundStyle(on ? tint : Theme.text.opacity(0.85))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var expenseSubmitLabel: String {
+        if let amt = Double(store.expenseDraft.amount.trimmingCharacters(in: .whitespaces)), amt.isFinite, amt > 0 {
+            return "记下花钱 " + Money.s(amt)
+        }
+        return "记下花钱"
+    }
+
+    private var expenseSubmitButton: some View {
+        Button {
+            focused = nil
+            _ = store.submitRecordForm()
+        } label: {
+            Text(expenseSubmitLabel)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Theme.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(Color(hex: 0x2a1204))
         }
         .buttonStyle(.plain)
     }

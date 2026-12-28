@@ -41,6 +41,7 @@ enum ChallengeSection: String, CaseIterable, Identifiable {
 final class AppRouter: ObservableObject {
     @Published var tab: AppTab = .home
     @Published var challengeSection: ChallengeSection = .challenge
+    @Published var statsSection: String = "save"
 }
 
 struct ContentView: View {
@@ -136,7 +137,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2.1 · iPhone + iPad 通用")
+                Text("v2.2 · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }

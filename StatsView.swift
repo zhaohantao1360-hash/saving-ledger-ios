@@ -23,8 +23,10 @@ struct CategoryRow: Identifiable {
 
 struct StatsView: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var router: AppRouter
     @Environment(\.horizontalSizeClass) private var hSize
 
+    private var statsTab: String { router.statsSection }
     private var isRegular: Bool { hSize == .regular }
 
     // MARK: Data
@@ -114,19 +116,12 @@ struct StatsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                statGrid
-
-                if isRegular {
-                    HStack(alignment: .top, spacing: 14) {
-                        barCard
-                        cumCard
-                    }
+                statsSubTabs
+                if statsTab == "expense" {
+                    ExpenseStatsView()
                 } else {
-                    barCard
-                    cumCard
+                    saveContent
                 }
-
-                categoryCard
             }
             .frame(maxWidth: 1120)
             .frame(maxWidth: .infinity)
@@ -134,6 +129,56 @@ struct StatsView: View {
         }
         .background(BackgroundView())
         .navigationTitle("统计")
+    }
+
+    private var statsSubTabs: some View {
+        HStack(spacing: 4) {
+            statsSubTabButton("💰 存钱", "save")
+            statsSubTabButton("💸 花钱", "expense")
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.stroke, lineWidth: 1)
+        )
+    }
+
+    private func statsSubTabButton(_ title: String, _ key: String) -> some View {
+        let on = statsTab == key
+        let tint = key == "expense" ? Theme.coral : Theme.mint
+        return Button {
+            router.statsSection = key
+        } label: {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(on ? tint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(on ? tint.opacity(0.35) : Color.clear, lineWidth: 1)
+                )
+                .foregroundStyle(on ? tint : Theme.subtext)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var saveContent: some View {
+        statGrid
+
+        if isRegular {
+            HStack(alignment: .top, spacing: 14) {
+                barCard
+                cumCard
+            }
+        } else {
+            barCard
+            cumCard
+        }
+
+        categoryCard
     }
 
     private var statGrid: some View {

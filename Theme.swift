@@ -3,19 +3,35 @@ import SwiftUI
 // MARK: - Theme (calm deep-emerald / mint dark palette from saving-ledger-web)
 
 enum Theme {
-    static let bgTop = Color(hex: 0x0d241c)
-    static let bgBottom = Color(hex: 0x12382a)
-    static let cardFill = Color.white.opacity(0.06)
-    static let mint = Color(hex: 0x7ef0b6)
-    static let green = Color(hex: 0x2ed58a)
-    static let gold = Color(hex: 0xffd166)
-    static let goldDeep = Color(hex: 0xe0a83a)
-    static let out = Color(hex: 0xff9f7a)
-    static let sky = Color(hex: 0x8fd3ff)
-    static let text = Color(hex: 0xeaf6f0)
-    static let subtext = Color.white.opacity(0.62)
-    static let barTrack = Color.white.opacity(0.10)
-    static let stroke = Color.white.opacity(0.10)
+    static let bgTop = Color(hex: 0x0B0F14)
+    static let bgBottom = Color(hex: 0x0F141B)
+    static let surface = Color(hex: 0x131A22)
+    static let surface2 = Color(hex: 0x1A232E)
+    static let cardFill = Color(hex: 0x131A22)
+    static let cardStroke = Color.white.opacity(0.07)
+    static let mint = Color(hex: 0x34D399)
+    static let mintHi = Color(hex: 0x6EE7B7)
+    static let green = Color(hex: 0x10B981)
+    static let gold = Color(hex: 0xFBBF24)
+    static let goldDeep = Color(hex: 0xD97706)
+    static let out = Color(hex: 0xFB923C)
+    static let sky = Color(hex: 0x60A5FA)
+    static let coral = Color(hex: 0xFB923C)
+    static let coral2 = Color(hex: 0xF97316)
+    static let need = Color(hex: 0x60A5FA)
+    static let flex = Color(hex: 0xFBBF24)
+    static let want = Color(hex: 0xFB7185)
+    static let text = Color(hex: 0xF8FAFC)
+    static let subtext = Color(hex: 0x94A3B8)
+    static let subtext2 = Color(hex: 0x64748B)
+    static let barTrack = Color.white.opacity(0.07)
+    static let stroke = Color.white.opacity(0.07)
+
+    static func necessityColor(_ key: String) -> Color {
+        if key == "need" { return need }
+        if key == "flex" { return flex }
+        return want
+    }
 }
 
 extension Color {
@@ -29,22 +45,28 @@ extension Color {
 
 struct BackgroundView: View {
     var body: some View {
-        LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea()
+        ZStack {
+            LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Theme.mint.opacity(0.12), .clear], center: .topLeading, startRadius: 10, endRadius: 420)
+            RadialGradient(colors: [Theme.need.opacity(0.07), .clear], center: .topTrailing, startRadius: 10, endRadius: 380)
+            RadialGradient(colors: [Theme.coral.opacity(0.05), .clear], center: .bottom, startRadius: 10, endRadius: 520)
+        }
+        .ignoresSafeArea()
     }
 }
 
 struct CardModifier: ViewModifier {
-    var padding: CGFloat = 16
+    var padding: CGFloat = 18
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(Theme.stroke, lineWidth: 1)
             )
+            .shadow(color: Color.black.opacity(0.28), radius: 18, x: 0, y: 10)
     }
 }
 
