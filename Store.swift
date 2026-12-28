@@ -27,6 +27,11 @@ final class Store: ObservableObject {
     @Published var toast: ToastMessage?
     @Published var celebrating: String?
     @Published var pendingImport: PendingImport?
+    // v2.3
+    @Published var weeklyAdviceOpen: Bool = false
+    @Published var completingGoal: CompleteSheetTarget?
+    @Published var presentAdjust: AdjustRequest?
+    @Published var newGoalCarry: GoalCarryRequest?
 
     private var toastAction: (() -> Void)?
     private var toastTask: Task<Void, Never>?
@@ -451,8 +456,9 @@ final class Store: ObservableObject {
         showToast(kind == "out" ? "已取出 \(Money.s(amt))" : "已存入 \(Money.s(amt))")
         if kind == "in" {
             let after = before + amt
+            Haptics.impact(.light)
             if g.target > 0 && before < g.target && after >= g.target {
-                celebrate(g.name)
+                celebrate(g.name, goal: g)
             }
         }
         return true
@@ -497,9 +503,9 @@ final class Store: ObservableObject {
 
     // MARK: - Goals
 
-    func createGoal(name: String, emoji: String, target: Double, deadline: String, initial: Double) {
+    func createGoal(name: String, emoji: String, target: Double, deadline: String, initial: Double, rhythm: String = "flexible", rhythmAmount: Double? = nil, accent: String = "mint", paused: Bool = false) {
         let cleanName = String((name.isEmpty ? "存钱目标" : name).prefix(20))
-        let g = Goal(id: UUID().uuidString,
+        var g = Goal(id: UUID().uuidString,
                      name: cleanName,
                      emoji: emoji.isEmpty ? "🌱" : emoji,
                      target: Money.round2(target),
@@ -507,11 +513,17 @@ final class Store: ObservableObject {
                      initial: max(0, Money.round2(initial)),
                      createdAt: DayDate.nowMs(),
                      archived: false)
+        g.rhythm = GoalMeta.normalizeRhythm(rhythm)
+        if let ra = rhythmAmount, ra.isFinite, ra > 0 { g.rhythmAmount = Money.round2(ra) }
+        g.accent = GoalMeta.normalizeAccent(accent)
+        g.status = paused ? "paused" : "active"
+        if paused { g.pausedUntil = DayDate.string(from: DayDate.addDays(7, from: Date())) }
         var s = state
         s.goals.append(g)
         s.activeGoalId = g.id
         state = s
         draft.goalId = g.id
+        Haptics.notify(.success)
         showToast("目标已创建")
     }
 
@@ -845,7 +857,7 @@ final class Store: ObservableObject {
         let target = g.target
         let after = before + amt
         if target > 0 && before < target && after >= target {
-            celebrate(g.name)
+            celebrate(g.name, goal: g)
         }
     }
 
@@ -959,7 +971,7 @@ final class Store: ObservableObject {
         let target = g.target
         let after = before + amt
         if target > 0 && before < target && after >= target {
-            celebrate(g.name)
+            celebrate(g.name, goal: g)
         }
     }
 
@@ -1014,14 +1026,22 @@ final class Store: ObservableObject {
         toastAction = nil
     }
 
-    func celebrate(_ name: String) {
+    func celebrate(_ name: String, goal: Goal? = nil) {
         celebrationTask?.cancel()
         celebrating = name
+        Haptics.notify(.success)
         showToast("🎉 「\(name)」达成啦")
         celebrationTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_600_000_000)
             guard !Task.isCancelled, let self else { return }
             self.celebrating = nil
+        }
+        if let g = goal, g.target > 0, saved(for: g) >= g.target, g.status != "completed" {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.completingGoal = CompleteSheetTarget(id: g.id)
+            }
         }
     }
 

@@ -68,6 +68,18 @@ struct ContentView: View {
         .environmentObject(router)
         .tint(Theme.mint)
         .preferredColorScheme(.dark)
+        .sheet(item: $store.completingGoal) { target in
+            CompleteExitsSheet(goalId: target.id)
+                .environmentObject(store)
+        }
+        .sheet(item: $store.presentAdjust) { req in
+            AdjustPlanSheet(goalId: req.goalId, initialMode: req.mode)
+                .environmentObject(store)
+        }
+        .sheet(item: $store.newGoalCarry) { req in
+            GoalEditorView(goal: nil, carryInitial: req.carry)
+                .environmentObject(store)
+        }
     }
 }
 

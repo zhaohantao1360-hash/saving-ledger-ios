@@ -32,6 +32,7 @@ struct SettingsView: View {
     @FocusState private var focusIdx: Int?
 
     @State private var showNewGoal = false
+    @State private var showWeekly = false
     @State private var showBudgetEditor = false
     @State private var editGoal: Goal?
     @State private var deleteTarget: Goal?
@@ -63,6 +64,7 @@ struct SettingsView: View {
                 if isRegular {
                     HStack(alignment: .top, spacing: 18) {
                         VStack(spacing: 14) {
+                            weeklyReviewCard
                             quickCard
                             goalCard
                             budgetCard
@@ -77,6 +79,7 @@ struct SettingsView: View {
                     }
                 } else {
                     VStack(spacing: 14) {
+                        weeklyReviewCard
                         quickCard
                         goalCard
                         budgetCard
@@ -102,6 +105,10 @@ struct SettingsView: View {
         .onAppear { loadQuick() }
         .sheet(isPresented: $showNewGoal) {
             GoalEditorView(goal: nil)
+        }
+        .sheet(isPresented: $showWeekly) {
+            WeeklyReviewSheet()
+                .environmentObject(store)
         }
         .sheet(isPresented: $showBudgetEditor) {
             BudgetEditorView()
@@ -237,6 +244,39 @@ struct SettingsView: View {
 
     // MARK: Goal management
 
+    private var weeklyReviewCard: some View {
+        let wr = store.state.weeklyReview
+        let cur = store.currentWeekKey
+        var status = "本周还没回顾"
+        if wr.lastWeek == cur {
+            if wr.lastAnswer == "skipped" { status = "本周已回顾（已跳过）" }
+            else if wr.lastAnswer == "easy" { status = "本周已回顾 · 很轻松" }
+            else if wr.lastAnswer == "hard" { status = "本周已回顾 · 有点吃力" }
+            else if wr.lastAnswer == "missed" { status = "本周已回顾 · 没顾上" }
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("本周回顾")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Button {
+                    showWeekly = true
+                } label: {
+                    Text("打开本周回顾 ›")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color(red: 196 / 255.0, green: 181 / 255.0, blue: 253 / 255.0))
+                }
+                .buttonStyle(.plain)
+            }
+            Text("每周最多出现一次，可跳过。" + status + "。答完会给一个可一键生效的小建议。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .card()
+    }
+
     private var goalCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -254,23 +294,22 @@ struct SettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.subtext)
             } else {
-                ForEach(sortedGoals) { g in
-                    GoalRowView(goal: g,
-                                isCurrent: g.id == store.state.activeGoalId,
-                                onEdit: { editGoal = g },
-                                onArchiveToggle: {
-                                    if g.archived {
-                                        store.unarchiveGoal(g.id)
-                                    } else {
-                                        store.archiveGoal(g.id)
-                                    }
-                                },
-                                onDelete: {
-                                    deleteTarget = g
-                                    showDeleteAlert = true
-                                })
-                    if g.id != sortedGoals.last?.id {
+                ForEach(mainGoals) { g in
+                    goalRowView(g)
+                    if g.id != mainGoals.last?.id {
                         Rectangle().fill(Theme.stroke).frame(height: 1)
+                    }
+                }
+                if !restGoals.isEmpty {
+                    Text("已完成 / 暂停的目标")
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+                        .padding(.top, 4)
+                    ForEach(restGoals) { g in
+                        goalRowView(g)
+                        if g.id != restGoals.last?.id {
+                            Rectangle().fill(Theme.stroke).frame(height: 1)
+                        }
                     }
                 }
             }
@@ -292,6 +331,32 @@ struct SettingsView: View {
             .buttonStyle(.plain)
         }
         .card()
+    }
+
+    private var restGoals: [Goal] {
+        sortedGoals.filter { $0.status != "active" || RhythmEngine.isPausedNow($0) }
+    }
+
+    private var mainGoals: [Goal] {
+        let restIds = Set(restGoals.map { $0.id })
+        return sortedGoals.filter { !restIds.contains($0.id) }
+    }
+
+    private func goalRowView(_ g: Goal) -> some View {
+        GoalRowView(goal: g,
+                    isCurrent: g.id == store.state.activeGoalId,
+                    onEdit: { editGoal = g },
+                    onArchiveToggle: {
+                        if g.archived {
+                            store.unarchiveGoal(g.id)
+                        } else {
+                            store.archiveGoal(g.id)
+                        }
+                    },
+                    onDelete: {
+                        deleteTarget = g
+                        showDeleteAlert = true
+                    })
     }
 
     // MARK: Monthly expense budget (v2.2)
@@ -337,10 +402,10 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.subtext)
 
             backupRow(title: "导出 JSON 备份",
-                      subtitle: "目标、流水、挑战、定投计划、冷静池和日常支出全都在里面，和网页版 v2.2 格式互通",
+                      subtitle: "目标、流水、挑战、定投计划、冷静池、日常支出和 v2.3 节奏设置全都在里面，和网页版 v2.3 格式互通",
                       action: exportJSON)
             backupRow(title: "导入 JSON 备份",
-                      subtitle: "支持本 App、网页版 v2.2 / v2.1 / v2 和旧版 v1 备份；先校验，再让你确认覆盖",
+                      subtitle: "支持本 App、网页版 v2.3 / v2.2 / v2.1 / v2 和旧版 v1 备份；先校验，再让你确认覆盖",
                       action: { showImporter = true })
             backupRow(title: "导出 CSV 表格",
                       subtitle: "存钱流水，带 UTF-8 BOM，Excel 打开中文不乱码",
@@ -583,6 +648,29 @@ struct GoalRowView: View {
                                 .background(Color.white.opacity(0.1), in: Capsule())
                                 .foregroundStyle(Theme.subtext)
                         }
+                        if goal.role == "emergency" {
+                            Text("备用金")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.18), in: Capsule())
+                                .foregroundStyle(Color(red: 147 / 255.0, green: 197 / 255.0, blue: 253 / 255.0))
+                        }
+                        if goal.status == "completed" {
+                            Text("已完成")
+                                .font(.caption2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.white.opacity(0.1), in: Capsule())
+                                .foregroundStyle(Theme.subtext)
+                        } else if RhythmEngine.isPausedNow(goal) {
+                            Text("休息中")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.18), in: Capsule())
+                                .foregroundStyle(Color(red: 147 / 255.0, green: 197 / 255.0, blue: 253 / 255.0))
+                        }
                     }
                     Text(Money.s(saved) + " / " + Money.s(goal.target))
                         .font(.caption)
@@ -593,6 +681,9 @@ struct GoalRowView: View {
                 Spacer(minLength: 4)
             }
             HStack(spacing: 8) {
+                if goal.status != "active" || RhythmEngine.isPausedNow(goal) {
+                    miniButton("启用", tint: Theme.mint) { store.resumeGoal(goal.id) }
+                }
                 miniButton("编辑", action: onEdit)
                 miniButton(goal.archived ? "恢复" : "归档", action: onArchiveToggle)
                 miniButton("删除", tint: Theme.out, action: onDelete)

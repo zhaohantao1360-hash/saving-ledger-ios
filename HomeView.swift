@@ -14,6 +14,12 @@ struct HomeView: View {
                 if !store.duePlans.isEmpty {
                     DuePlansCard()
                 }
+                if let pair = store.recoveryPair {
+                    RecoveryCardView(goal: pair.goal, info: pair.info)
+                }
+                if store.weeklyCardVisible {
+                    WeeklyReviewCardView()
+                }
                 Group {
                     if isRegular {
                         HStack(alignment: .top, spacing: 18) {
@@ -224,10 +230,18 @@ struct GoalCardView: View {
     @EnvironmentObject private var store: Store
     let goal: Goal
     @State private var showEditor = false
+    @State private var showAdjust = false
+    @State private var showComplete = false
+    @State private var ringMode: RingViewMode = .saved
 
     private var saved: Double { store.saved(for: goal) }
     private var pct: Double { goal.target > 0 ? max(0, min(1, saved / goal.target)) : 0 }
     private var rem: Double { max(0, goal.target - saved) }
+    private var accent: AccentDef { GoalMeta.accent(goal.accent) }
+    private var isDone: Bool { goal.target > 0 && rem <= 0 }
+    private var isPausedNow: Bool { RhythmEngine.isPausedNow(goal) }
+    private var isResting: Bool { isPausedNow || goal.status == "completed" }
+
     private var leftDays: Int? {
         goal.deadline.isEmpty ? nil : DayDate.daysBetween(DayDate.todayStr(), goal.deadline)
     }
@@ -252,106 +266,181 @@ struct GoalCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Text(goal.emoji).font(.system(size: 28))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(goal.name).font(.headline).foregroundStyle(Theme.text)
-                    Text(deadlineText).font(.caption).foregroundStyle(Theme.subtext)
+            HStack(alignment: .center, spacing: 12) {
+                VStack(spacing: 4) {
+                    GoalRingView(goal: goal, saved: saved, etaText: store.etaText(for: goal), mode: $ringMode)
+                    Text("点圆环切换")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(Theme.subtext.opacity(0.8))
                 }
-                Spacer()
+                goalMetaColumn
+            }
+            remainRow
+            metricStrip
+            if goal.target > 0 {
+                MilestoneRow(goal: goal, saved: saved)
+            }
+            actionRow
+        }
+        .card()
+        .background(
+            LinearGradient(colors: [accent.tint(0.16), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(accent.tint(isResting ? 0.12 : 0.24), lineWidth: 1)
+        )
+        .saturation(isResting ? 0.72 : 1.0)
+        .animation(.easeInOut(duration: 0.3), value: isResting)
+        .sheet(isPresented: $showEditor) {
+            GoalEditorView(goal: goal)
+        }
+        .sheet(isPresented: $showAdjust) {
+            AdjustPlanSheet(goalId: goal.id, initialMode: "rhythm")
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showComplete) {
+            CompleteExitsSheet(goalId: goal.id)
+                .environmentObject(store)
+        }
+    }
+
+    private var goalMetaColumn: some View {
+        let status = store.rhythmStatus(for: goal)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Text(goal.emoji).font(.system(size: 24))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(goal.name)
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text(deadlineText)
+                        .font(.caption)
+                        .foregroundStyle(Theme.subtext)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 2)
                 Button("编辑") { showEditor = true }
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .foregroundStyle(Theme.text)
+                    .buttonStyle(.plain)
             }
-
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Money.s(saved))
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.mint)
-                Text("/ " + Money.s(goal.target))
-                    .font(.subheadline)
+            RhythmPillView(text: status.text, kind: status.kind, accent: accent)
+            if let ra = goal.rhythmAmount, ra > 0 {
+                Text(GoalMeta.rhythmLabel(goal.rhythm) + "节奏 · " + Money.s(ra))
+                    .font(.caption2)
                     .monospacedDigit()
                     .foregroundStyle(Theme.subtext)
-                Spacer()
-                if goal.target > 0 {
-                    Text("\(Int((pct * 100).rounded()))%")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.mint)
-                }
+                    .lineLimit(1)
             }
-
-            ProgressBar(progress: pct)
-
-            if goal.target > 0 {
-                if rem <= 0 {
-                    Text("已达成 🎉 可以去「我的」新建下一个目标")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.mint)
-                } else {
-                    HStack(spacing: 4) {
-                        Text("还差").font(.footnote).foregroundStyle(Theme.subtext)
-                        Text(Money.s(rem)).font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.text)
-                    }
-                }
-            } else {
-                Text("点右上角「编辑」设一个目标金额")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.subtext)
-            }
-
-            if goal.target > 0 {
-                MilestoneRow(goal: goal, saved: saved)
-            }
-
-            Rectangle().fill(Theme.stroke).frame(height: 1)
-
-            HStack(spacing: 8) {
-                paceItem(value: perDayText, label: "每天")
-                paceItem(value: perWeekText, label: "每周")
-                paceItem(value: perMonthText, label: "每月")
-            }
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.etaText(for: goal))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.gold)
-                    Text("按最近节奏预计达成")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.subtext)
-                }
-                Spacer()
-            }
-            .padding(10)
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .card()
-        .sheet(isPresented: $showEditor) {
-            GoalEditorView(goal: goal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var remainRow: some View {
+        if goal.target > 0 {
+            if isDone {
+                Text("已达成 🎉 看看下一步怎么走")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(accent.color)
+            } else {
+                HStack(spacing: 4) {
+                    Text("还差").font(.footnote).foregroundStyle(Theme.subtext)
+                    Text(Money.s(rem))
+                        .font(.footnote.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.text)
+                }
+            }
+        } else {
+            Text("点右上角「编辑」设一个目标金额")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
         }
     }
 
-    private func paceItem(value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value)
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(Theme.subtext)
+    private var metricStrip: some View {
+        HStack(spacing: 0) {
+            metricCell(perDayText, "每天")
+            metricDivider
+            metricCell(perWeekText, "每周")
+            metricDivider
+            metricCell(perMonthText, "每月")
+            metricDivider
+            metricCell(store.etaText(for: goal), "预计达成", tint: accent.color)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.vertical, 9)
+        .padding(.horizontal, 2)
+        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var metricDivider: some View {
+        Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
+    }
+
+    private func metricCell(_ value: String, _ label: String, tint: Color = Theme.text) -> some View {
+        VStack(spacing: 1) {
+            Text(value)
+                .font(.system(size: 12.5, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.subtext)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 2)
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 8) {
+            Button {
+                Haptics.impact(.light)
+                showAdjust = true
+            } label: {
+                Text("调整计划")
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(accent.tint(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(accent.tint(0.4), lineWidth: 1))
+                    .foregroundStyle(accent.color)
+            }
+            .buttonStyle(.plain)
+            if isDone {
+                actionButton("下一步 ›", tint: accent.color) { showComplete = true }
+            }
+            if goal.status == "completed" {
+                actionButton("重新启程", tint: Theme.text) { store.resumeGoal(goal.id) }
+            } else if isPausedNow {
+                actionButton("开始节奏", tint: Theme.text) { store.resumeGoal(goal.id) }
+            } else if !isDone {
+                actionButton("歇一会儿", tint: Theme.text) { store.pauseGoal(goal.id) }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func actionButton(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+                .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -623,12 +712,53 @@ struct RecordFormCard: View {
         .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    private var planGoal: Goal? {
+        if let g = store.goal(store.draft.goalId), !g.archived { return g }
+        return store.currentGoal
+    }
+
     private var quickRow: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
-            ForEach(store.state.settings.quick.indices, id: \.self) { idx in
-                quickButton(store.state.settings.quick[idx], warm: false)
+        VStack(spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
+                ForEach(store.state.settings.quick.indices, id: \.self) { idx in
+                    quickButton(store.state.settings.quick[idx], warm: false)
+                }
+            }
+            if store.recordMode != "expense" {
+                HStack(spacing: 8) {
+                    if let ra = planGoal?.rhythmAmount, ra > 0 {
+                        extraChip("按计划 " + Money.s(ra), on: store.draft.amount == Money.plain(ra), tint: Theme.mint) {
+                            Haptics.selection()
+                            store.draft.amount = Money.plain(ra)
+                        }
+                    }
+                    extraChip("零钱凑整", on: false, tint: Theme.gold) {
+                        Haptics.selection()
+                        let cur = Double(store.draft.amount.trimmingCharacters(in: .whitespaces)) ?? 0
+                        var diff = cur > 0 ? ceil(cur / 10.0) * 10.0 - cur : 10.0
+                        if diff <= 0 { diff = 10 }
+                        store.draft.amount = Money.plain(Money.round2(diff))
+                    }
+                    Spacer(minLength: 0)
+                }
             }
         }
+    }
+
+    private func extraChip(_ title: String, on: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(tint.opacity(on ? 0.22 : 0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(tint.opacity(0.4), lineWidth: 1))
+                .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
     }
 
     private func quickButton(_ v: Double, warm: Bool) -> some View {
@@ -1164,12 +1294,17 @@ struct GoalEditorView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let goal: Goal?
+    var carryInitial: Double = 0
 
     @State private var name = ""
     @State private var emoji = "🌱"
     @State private var targetText = ""
     @State private var deadline = Date()
     @State private var initialText = "0"
+    @State private var rhythm = "flexible"
+    @State private var rhythmAmountText = ""
+    @State private var accent = "mint"
+    @State private var paused = false
     @State private var loaded = false
     @State private var showResetConfirm = false
 
@@ -1178,55 +1313,13 @@ struct GoalEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("图标") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], spacing: 8) {
-                        ForEach(LedgerCats.emojis, id: \.self) { e in
-                            Button {
-                                emoji = e
-                            } label: {
-                                Text(e)
-                                    .font(.title3)
-                                    .frame(width: 44, height: 40)
-                                    .background(emoji == e ? Theme.mint.opacity(0.25) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .stroke(emoji == e ? Theme.mint : Color.clear, lineWidth: 1.5)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section("目标") {
-                    TextField("目标名称（例如：旅行基金）", text: $name)
-                    HStack {
-                        Text("目标金额（元）")
-                        TextField("10000", text: $targetText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    DatePicker("目标日期", selection: $deadline, displayedComponents: .date)
-                    HStack {
-                        Text("已经存了多少（元）")
-                        TextField("0", text: $initialText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    Text("初始金额算进这个目标的已存金额，适合把旧账一起带进来。")
-                        .font(.caption)
-                        .foregroundStyle(Theme.subtext)
-                }
-
+                accentSection
+                emojiSection
+                targetSection
+                rhythmSection
+                pauseSection
                 if !isNew {
-                    Section {
-                        Button(role: .destructive) {
-                            showResetConfirm = true
-                        } label: {
-                            Text("重置这个目标的进度（清空已存）").frame(maxWidth: .infinity)
-                        }
-                    }
+                    resetSection
                 }
             }
             .scrollContentBackground(.hidden)
@@ -1255,7 +1348,157 @@ struct GoalEditorView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onChange(of: rhythm) { _ in
+            Haptics.selection()
+        }
     }
+
+    // MARK: Sections
+
+    private var accentSection: some View {
+        Section("目标主题色") {
+            HStack(spacing: 12) {
+                ForEach(GoalMeta.accents, id: \.key) { a in
+                    Button {
+                        Haptics.selection()
+                        accent = a.key
+                    } label: {
+                        Circle()
+                            .fill(a.color)
+                            .frame(width: 26, height: 26)
+                            .padding(4)
+                            .background(Color.white.opacity(0.06), in: Circle())
+                            .overlay(
+                                Circle().stroke(accent == a.key ? Color.white : Color.clear, lineWidth: 2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(a.name)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var emojiSection: some View {
+        Section("图标") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], spacing: 8) {
+                ForEach(LedgerCats.emojis, id: \.self) { e in
+                    Button {
+                        emoji = e
+                    } label: {
+                        Text(e)
+                            .font(.title3)
+                            .frame(width: 44, height: 40)
+                            .background(emoji == e ? Theme.mint.opacity(0.25) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(emoji == e ? Theme.mint : Color.clear, lineWidth: 1.5)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var targetSection: some View {
+        Section("目标") {
+            TextField("目标名称（例如：旅行基金）", text: $name)
+            HStack {
+                Text("目标金额（元）")
+                TextField("10000", text: $targetText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+            }
+            HStack(spacing: 8) {
+                quickDownButton(title: "目标 −10%", pct: 10)
+                quickDownButton(title: "目标 −20%", pct: 20)
+            }
+            DatePicker("目标日期", selection: $deadline, displayedComponents: .date)
+            HStack {
+                Text("已经存了多少（元）")
+                TextField("0", text: $initialText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+            }
+            if isNew && carryInitial > 0 {
+                Text("上一目标多存的 " + Money.s(carryInitial) + " 已结转进初始金额。")
+                    .font(.caption)
+                    .foregroundStyle(Theme.mint)
+            } else {
+                Text("初始金额算进这个目标的已存金额，适合把旧账一起带进来。")
+                    .font(.caption)
+                    .foregroundStyle(Theme.subtext)
+            }
+        }
+    }
+
+    private func quickDownButton(title: String, pct: Double) -> some View {
+        Button {
+            Haptics.selection()
+            let cur = Double(targetText.trimmingCharacters(in: .whitespaces)) ?? 0
+            guard cur > 0 else { return }
+            targetText = Money.plain(max(1, Money.round2(cur * (1 - pct / 100.0))))
+        } label: {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .foregroundStyle(Theme.text)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var rhythmSection: some View {
+        Section("存钱节奏") {
+            Picker("存钱节奏", selection: $rhythm) {
+                Text("按周").tag("weekly")
+                Text("发薪日").tag("payday")
+                Text("随缘灵活").tag("flexible")
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Text("每次计划存多少（元）")
+                TextField("可留空", text: $rhythmAmountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+            }
+            Text(rhythmHint)
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+        }
+    }
+
+    private var rhythmHint: String {
+        if rhythm == "weekly" { return "按周：每周存这个数，会出现在记账卡的「按计划」快捷按钮。" }
+        if rhythm == "payday" { return "发薪日：每次发薪存这个数。" }
+        return "随缘灵活：有空有钱就存，不设固定节奏。"
+    }
+
+    private var pauseSection: some View {
+        Section {
+            Toggle("暂时歇一会儿", isOn: $paused)
+                .tint(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0))
+            Text("暂停催存和恢复提醒，一周后可随时回来。")
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+        }
+    }
+
+    private var resetSection: some View {
+        Section {
+            Button(role: .destructive) {
+                showResetConfirm = true
+            } label: {
+                Text("重置这个目标的进度（清空已存）").frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    // MARK: Load / save
 
     private func load() {
         guard !loaded else { return }
@@ -1266,12 +1509,24 @@ struct GoalEditorView: View {
             targetText = Money.plain(g.target)
             deadline = DayDate.parse(g.deadline) ?? Date()
             initialText = Money.plain(g.initial)
+            accent = GoalMeta.normalizeAccent(g.accent)
+            rhythm = GoalMeta.normalizeRhythm(g.rhythm)
+            if let ra = g.rhythmAmount, ra > 0 {
+                rhythmAmountText = Money.plain(ra)
+            } else {
+                rhythmAmountText = ""
+            }
+            paused = RhythmEngine.isPausedNow(g)
         } else {
             name = ""
             emoji = "🌱"
             targetText = ""
             deadline = DayDate.parse(DayDate.addMonths(6)) ?? Date()
-            initialText = "0"
+            initialText = carryInitial > 0 ? Money.plain(carryInitial) : "0"
+            accent = "mint"
+            rhythm = "flexible"
+            rhythmAmountText = ""
+            paused = false
         }
     }
 
@@ -1285,15 +1540,31 @@ struct GoalEditorView: View {
         }
         let deadlineStr = DayDate.string(from: deadline)
         let initial = max(0, Money.round2(Double(initialText.trimmingCharacters(in: .whitespaces)) ?? 0))
+        let raRaw = rhythmAmountText.trimmingCharacters(in: .whitespaces)
+        let raVal = raRaw.isEmpty ? nil : Money.round2(Double(raRaw) ?? 0)
+        let rhythmAmount: Double? = (raVal != nil && raVal! > 0) ? raVal : nil
         if var g = goal {
             g.name = cleanName
             g.emoji = emoji
             g.target = target
             g.deadline = deadlineStr
             g.initial = initial
+            g.rhythm = GoalMeta.normalizeRhythm(rhythm)
+            g.rhythmAmount = rhythmAmount
+            g.accent = GoalMeta.normalizeAccent(accent)
+            if paused {
+                if g.status != "paused" || !RhythmEngine.isPausedNow(g) {
+                    g.status = "paused"
+                    g.pausedUntil = DayDate.string(from: DayDate.addDays(7, from: Date()))
+                }
+            } else {
+                if g.status == "paused" { g.status = "active" }
+                g.pausedUntil = nil
+                g.snoozeUntil = nil
+            }
             store.updateGoal(g)
         } else {
-            store.createGoal(name: cleanName, emoji: emoji, target: target, deadline: deadlineStr, initial: initial)
+            store.createGoal(name: cleanName, emoji: emoji, target: target, deadline: deadlineStr, initial: initial, rhythm: rhythm, rhythmAmount: rhythmAmount, accent: accent, paused: paused)
         }
         dismiss()
     }

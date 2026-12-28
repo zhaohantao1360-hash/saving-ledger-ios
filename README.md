@@ -1,6 +1,18 @@
-# 存钱小账本（iOS / iPadOS v2.2）
+# 存钱小账本（iOS / iPadOS v2.3）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.3 新增
+
+- **存钱节奏与目标罐**：每个目标支持 `rhythm`（`weekly` 按周 / `payday` 发薪日 / `flexible` 随缘灵活）、`rhythmAmount`、`status`（`active` / `paused` / `completed`）、`pausedUntil`、`snoozeUntil`、`role`（`goal` / `emergency` 备用金）、`accent`（薄荷 / 天蓝 / 琥珀 / 紫罗兰 / 珊瑚 5 种主题色）。目标编辑页可选主题色、存钱节奏、每次计划存多少、目标金额快捷下调（−10% / −20%）、「暂时歇一会儿」暂停开关。
+- **圆环 Hero 卡（Apple Fitness 风格）**：当前目标卡改为圆弧进度环 + 进度光点 + 25% / 50% / 75% / 100% 刻度点，点击圆环在「已存 / 还差 / 预计达成」间切换；进度变化带 spring 动画与触觉反馈；主题色注入卡片光晕。每天 / 每周 / 每月 / 预计达成收拢为一行指标条。下方保留小里程碑。节奏状态胶囊（「节奏刚好」「轻松休息中」「随时能接上」「备用金守护中」），暂停或完成后卡片柔和不刺眼。
+- **温和恢复（Gentler Streak 式）**：灵活计划 >14 天、按周 >10 天、发薪日 >35 天没存入，或有逾期定投未确认时，总览出现柔和天蓝小卡「最近忙也没关系，随时能接上。」，三个轻按钮「调整计划 / 下周再开始 / 这次先跳过」；跳过静默 7 天，暂停期间不催。
+- **可跳过的轻量周回顾**：每周最多出现一次（`weeklyReview.lastWeek` 记录 ISO 周），显示本周存入几笔、花出多少，问一句「这周存钱感觉怎么样？」（😌 很轻松 / 😮‍💨 有点吃力 / 🫠 没顾上），答完给出可一键生效的建议（保持现状 / 调低 15% 或 20% / 滑块微调 / 下周再开始 / 暂停一周）并直接写回目标计划。右上角可跳过；「我的」页也可手动打开本周回顾。
+- **达标 100% 出口**：目标达成后庆祝并弹出三个出口：「留作备用金」（`role: emergency`）、「接力新目标」（多存零头结转到新目标初始金额，旧目标标记完成）、「先歇会儿」（`status: completed`，收起进度压力）。
+- **调计划滑块**：拖动圆角滑块实时调整目标金额或节奏金额，实时显示新目标金额与新预计达成日、每周轻松 / 多存多少；「我的」页可查看已完成 / 暂停的目标并重新启用。
+- **2 秒快记**：记账卡在快捷金额旁新增「按计划 ¥X」（当前目标设了节奏金额时）与「零钱凑整」一键填入胶囊。
+- **触觉反馈**：存入成功、切换圆环视图、切换节奏或滑块档位、达成 100%、保存新计划均有 `UIImpactFeedbackGenerator` / `UINotificationFeedbackGenerator` 轻触觉。
+- **数据兼容**：`saving-ledger-v2` 目标新增上述可选 / 带默认值字段，顶层新增 `weeklyReview`；与 `saving-ledger-web` v2.3 备份逐字互通，读取 v2.2 / v2.1 / v2.0 老数据或导入老备份时自动补默认值。
 
 ## v2.2 新增
 
@@ -31,7 +43,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 ## 数据兼容与迁移
 
 - v1（`saving-ledger-state-v1`，UserDefaults JSON）首次启动自动迁移到 v2（`saving-ledger-v2`），目标、初始金额、每笔记录原样保留；v1 键不删除，留作退路。
-- v2 数据格式与 `saving-ledger-web` v2 一致：`goals / activeGoalId / records / settings / challenges / meta`，v2.1 增加 `recurringPlans / cooldownItems`；JSON 导出包为 `{ app, version, exportedAt, data }`，可以在网页版与 iOS 之间互相导入。
+- v2 数据格式与 `saving-ledger-web` v2 一致：`goals / activeGoalId / records / settings / challenges / meta`，v2.1 增加 `recurringPlans / cooldownItems`，v2.2 增加 `expenses / monthlyExpenseBudget`，v2.3 增加目标节奏 / 主题色字段与 `weeklyReview`；JSON 导出包为 `{ app, version, exportedAt, data }`，可以在网页版与 iOS 之间互相导入。
 - v2.0 数据（缺少 `recurringPlans / cooldownItems`）读取时用 `decodeIfPresent` / 默认值补齐为空数组，老数据原样保留。
 - v2 数据读取失败时会先把原文另存到 `saving-ledger-v2-corrupt`，再回退到 v1 或默认值，不会静默丢数据。
 - 导入前会自动把当前数据另存到 `saving-ledger-v2-preimport`；清空数据前另存到 `saving-ledger-v2-last-before-clear`。
@@ -41,7 +53,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.2.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -52,4 +64,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`，显示名「存钱」，版本 2.2.0 (4)。
+Bundle ID 是 `com.zhaohantao.savingledger`，显示名「存钱」，版本 2.3.0 (5)。

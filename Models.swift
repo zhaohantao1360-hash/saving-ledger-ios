@@ -11,6 +11,73 @@ struct Goal: Codable, Identifiable, Equatable {
     var initial: Double
     var createdAt: Double  // milliseconds since 1970
     var archived: Bool
+    // v2.3 optional-with-default fields (JSON-compatible with saving-ledger-web v2.3)
+    var rhythm: String = "flexible"      // "weekly" | "payday" | "flexible"
+    var rhythmAmount: Double? = nil       // 每次按计划存多少
+    var status: String = "active"         // "active" | "paused" | "completed"
+    var pausedUntil: String? = nil        // "YYYY-MM-DD"
+    var snoozeUntil: String? = nil        // "YYYY-MM-DD"
+    var role: String = "goal"             // "goal" | "emergency"
+    var accent: String = "mint"           // mint | sky | amber | violet | coral
+}
+
+extension Goal {
+    enum CodingKeys: String, CodingKey {
+        case id, name, emoji, target, deadline, initial, createdAt, archived
+        case rhythm, rhythmAmount, status, pausedUntil, snoozeUntil, role, accent
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ((try? c.decodeIfPresent(String.self, forKey: .id)) ?? nil) ?? UUID().uuidString
+        name = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? "存钱目标"
+        emoji = ((try? c.decodeIfPresent(String.self, forKey: .emoji)) ?? nil) ?? "🌱"
+        target = ((try? c.decodeIfPresent(Double.self, forKey: .target)) ?? nil) ?? 0
+        deadline = ((try? c.decodeIfPresent(String.self, forKey: .deadline)) ?? nil) ?? ""
+        initial = ((try? c.decodeIfPresent(Double.self, forKey: .initial)) ?? nil) ?? 0
+        createdAt = ((try? c.decodeIfPresent(Double.self, forKey: .createdAt)) ?? nil) ?? DayDate.nowMs()
+        archived = ((try? c.decodeIfPresent(Bool.self, forKey: .archived)) ?? nil) ?? false
+        rhythm = GoalMeta.normalizeRhythm((try? c.decodeIfPresent(String.self, forKey: .rhythm)) ?? nil)
+        if let ra = (try? c.decodeIfPresent(Double.self, forKey: .rhythmAmount)) ?? nil, ra.isFinite, ra > 0 {
+            rhythmAmount = Money.round2(ra)
+        } else {
+            rhythmAmount = nil
+        }
+        status = GoalMeta.normalizeStatus((try? c.decodeIfPresent(String.self, forKey: .status)) ?? nil)
+        let pu = (try? c.decodeIfPresent(String.self, forKey: .pausedUntil)) ?? nil
+        pausedUntil = (pu != nil && DayDate.isValid(pu!)) ? pu : nil
+        let su = (try? c.decodeIfPresent(String.self, forKey: .snoozeUntil)) ?? nil
+        snoozeUntil = (su != nil && DayDate.isValid(su!)) ? su : nil
+        role = (((try? c.decodeIfPresent(String.self, forKey: .role)) ?? nil) == "emergency") ? "emergency" : "goal"
+        accent = GoalMeta.normalizeAccent((try? c.decodeIfPresent(String.self, forKey: .accent)) ?? nil)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(emoji, forKey: .emoji)
+        try c.encode(target, forKey: .target)
+        try c.encode(deadline, forKey: .deadline)
+        try c.encode(initial, forKey: .initial)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(archived, forKey: .archived)
+        try c.encode(rhythm, forKey: .rhythm)
+        if let ra = rhythmAmount { try c.encode(ra, forKey: .rhythmAmount) }
+        try c.encode(status, forKey: .status)
+        if let pu = pausedUntil { try c.encode(pu, forKey: .pausedUntil) }
+        if let su = snoozeUntil { try c.encode(su, forKey: .snoozeUntil) }
+        try c.encode(role, forKey: .role)
+        try c.encode(accent, forKey: .accent)
+    }
+}
+
+// MARK: - v2.3 weekly review record
+
+struct WeeklyReview: Codable, Equatable {
+    var lastWeek: String      // ISO week key like "2026-W53"
+    var lastAnswer: String    // "" | "easy" | "hard" | "missed" | "skipped"
+    var answeredAt: String    // ISO8601 or ""
 }
 
 struct LedgerRecord: Codable, Identifiable, Equatable {
@@ -96,12 +163,13 @@ struct LedgerStateV2: Codable, Equatable {
     var cooldownItems: [CooldownItem]
     var expenses: [Expense]
     var monthlyExpenseBudget: Double?
+    var weeklyReview: WeeklyReview
 
     enum CodingKeys: String, CodingKey {
-        case version, goals, activeGoalId, records, settings, challenges, meta, recurringPlans, cooldownItems, expenses, monthlyExpenseBudget
+        case version, goals, activeGoalId, records, settings, challenges, meta, recurringPlans, cooldownItems, expenses, monthlyExpenseBudget, weeklyReview
     }
 
-    init(version: Int, goals: [Goal], activeGoalId: String, records: [LedgerRecord], settings: LedgerSettings, challenges: Challenges, meta: LedgerMeta, recurringPlans: [RecurringPlan] = [], cooldownItems: [CooldownItem] = [], expenses: [Expense] = [], monthlyExpenseBudget: Double? = nil) {
+    init(version: Int, goals: [Goal], activeGoalId: String, records: [LedgerRecord], settings: LedgerSettings, challenges: Challenges, meta: LedgerMeta, recurringPlans: [RecurringPlan] = [], cooldownItems: [CooldownItem] = [], expenses: [Expense] = [], monthlyExpenseBudget: Double? = nil, weeklyReview: WeeklyReview = WeeklyReview(lastWeek: "", lastAnswer: "", answeredAt: "")) {
         self.version = version
         self.goals = goals
         self.activeGoalId = activeGoalId
@@ -113,6 +181,7 @@ struct LedgerStateV2: Codable, Equatable {
         self.cooldownItems = cooldownItems
         self.expenses = expenses
         self.monthlyExpenseBudget = monthlyExpenseBudget
+        self.weeklyReview = weeklyReview
     }
 
     /// v2.0 / v2.1 backups lack the v2.2 expense fields — decode them as empty / nil instead of failing.
@@ -132,6 +201,7 @@ struct LedgerStateV2: Codable, Equatable {
         cooldownItems = try c.decodeIfPresent([CooldownItem].self, forKey: .cooldownItems) ?? []
         expenses = try c.decodeIfPresent([Expense].self, forKey: .expenses) ?? []
         monthlyExpenseBudget = (try? c.decodeIfPresent(Double.self, forKey: .monthlyExpenseBudget)) ?? nil
+        weeklyReview = (try? c.decodeIfPresent(WeeklyReview.self, forKey: .weeklyReview)) ?? nil ?? WeeklyReview(lastWeek: "", lastAnswer: "", answeredAt: "")
     }
 
     static func defaultState() -> LedgerStateV2 {
@@ -247,7 +317,18 @@ extension LedgerStateV2 {
             let createdAt = createdRaw > 0 ? createdRaw : DayDate.nowMs()
             let archived = boolValue(g["archived"])
             let id = stringValue(g["id"], fallback: UUID().uuidString)
-            goals.append(Goal(id: id, name: name, emoji: emoji, target: target, deadline: deadline, initial: initial, createdAt: createdAt, archived: archived))
+            var goal = Goal(id: id, name: name, emoji: emoji, target: target, deadline: deadline, initial: initial, createdAt: createdAt, archived: archived)
+            goal.rhythm = GoalMeta.normalizeRhythm(g["rhythm"] as? String)
+            if let rawRa = g["rhythmAmount"], !(rawRa is NSNull), !(rawRa is Bool) {
+                let v = doubleValue(rawRa)
+                if v.isFinite && v > 0 { goal.rhythmAmount = Money.round2(v) }
+            }
+            goal.status = GoalMeta.normalizeStatus(g["status"] as? String)
+            goal.role = (g["role"] as? String) == "emergency" ? "emergency" : "goal"
+            goal.accent = GoalMeta.normalizeAccent(g["accent"] as? String)
+            if let pu = g["pausedUntil"] as? String, DayDate.isValid(pu) { goal.pausedUntil = pu }
+            if let su = g["snoozeUntil"] as? String, DayDate.isValid(su) { goal.snoozeUntil = su }
+            goals.append(goal)
         }
         // Make goal ids unique
         var seen = Set<String>()
@@ -483,6 +564,14 @@ extension LedgerStateV2 {
             if v.isFinite && v > 0 { budget = Money.round2(v) }
         }
 
+        // Weekly review record (v2.3; missing / dirty → empty)
+        let wrObj = (root["weeklyReview"] as? [String: Any]) ?? [:]
+        let wrWeek = (wrObj["lastWeek"] as? String) ?? ""
+        let wrAnsRaw = (wrObj["lastAnswer"] as? String) ?? ""
+        let wrAns = ["easy", "hard", "missed", "skipped"].contains(wrAnsRaw) ? wrAnsRaw : ""
+        let wrAt = (wrObj["answeredAt"] as? String) ?? ""
+        let weeklyReview = WeeklyReview(lastWeek: wrWeek, lastAnswer: wrAns, answeredAt: wrAt)
+
         return LedgerStateV2(
             version: 2,
             goals: goals,
@@ -497,7 +586,8 @@ extension LedgerStateV2 {
             recurringPlans: recurringPlans,
             cooldownItems: cooldownItems,
             expenses: expenses,
-            monthlyExpenseBudget: budget
+            monthlyExpenseBudget: budget,
+            weeklyReview: weeklyReview
         )
     }
 
