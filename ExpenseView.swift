@@ -829,7 +829,14 @@ struct ExpenseStatsView: View {
         var text = "💡 若把可省项砍掉一半 / 全部，" + periodWord + "可多存 "
         text += a.half == a.all ? Money.s(a.half) : (Money.s(a.half) + " ～ " + Money.s(a.all))
         if a.etaDaysB > 0, let g = store.currentGoal {
-            let times = a.etaDaysA == a.etaDaysB ? "约 \(a.etaDaysB) 天" : "约 \(a.etaDaysA) ～ \(a.etaDaysB) 天"
+            let times: String
+            if a.etaDaysA <= 0 {
+                times = "最多约 \(a.etaDaysB) 天"
+            } else if a.etaDaysA == a.etaDaysB {
+                times = "约 \(a.etaDaysB) 天"
+            } else {
+                times = "约 \(a.etaDaysA) ～ \(a.etaDaysB) 天"
+            }
             text += "，按当前存钱节奏还能提前" + times + "达成「" + g.name + "」"
         }
         text += "。"
