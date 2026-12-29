@@ -668,8 +668,28 @@ enum ExpenseAnalytics {
         return DayDate.string(from: monday)
     }
 
+    // v2.4.6：周期区间按「scope + 当天日期」缓存，切页 / 输入时不再反复跑 DateFormatter 与日历计算
+    private static let periodLock = NSLock()
+    private static var periodCache: [String: ExpensePeriodRange] = [:]
+
     static func period(scope: String, now: Date = Date()) -> ExpensePeriodRange {
         let today = DayDate.string(from: now)
+        let key = scope + "|" + today
+        periodLock.lock()
+        if let cached = periodCache[key] {
+            periodLock.unlock()
+            return cached
+        }
+        periodLock.unlock()
+        let computed = computePeriod(scope: scope, today: today, now: now)
+        periodLock.lock()
+        if periodCache.count > 32 { periodCache.removeAll() }
+        periodCache[key] = computed
+        periodLock.unlock()
+        return computed
+    }
+
+    private static func computePeriod(scope: String, today: String, now: Date) -> ExpensePeriodRange {
         if scope == "week" {
             let start = weekStartStr(now)
             let end = addDays(start, 6)

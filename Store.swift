@@ -52,6 +52,11 @@ final class Store: ObservableObject {
     @Published var pendingImport: PendingImport?
     /// 启动时 v2 数据损坏/语义无效：原文已存 corruptKey，界面弹一次提示并给导出副本入口
     @Published var corruptDataDetected = false
+    // v2.4.6：数据卡每帧同步读 UserDefaults 会卡切页，这里在启动 / 写快照 / 恢复 / 清空 / 导入时
+    // 统一刷新成轻量 Bool，SettingsView 直接读缓存值（零同步磁盘读取）
+    @Published private(set) var hasCorruptData = false
+    @Published private(set) var hasPreimportSnapshot = false
+    @Published private(set) var hasBeforeClearSnapshot = false
     // v2.3
     @Published var weeklyAdviceOpen: Bool = false
     @Published var completingGoal: CompleteSheetTarget?
@@ -121,6 +126,16 @@ final class Store: ObservableObject {
         draft = RecordDraft(goalId: st.activeGoalId)
         if needsSave { Store.writeState(st) }
         endExpiredPauses()
+        refreshSnapshotFlags()
+    }
+
+    /// v2.4.6：刷新损坏数据副本 / 导入前快照 / 清空前快照三个缓存标记。
+    /// 只在数据真正变化时调用（启动、导入、清空、恢复快照），渲染路径不再碰 UserDefaults。
+    private func refreshSnapshotFlags() {
+        let defaults = UserDefaults.standard
+        hasCorruptData = defaults.object(forKey: Store.corruptKey) != nil
+        hasPreimportSnapshot = defaults.object(forKey: Store.preimportKey) != nil
+        hasBeforeClearSnapshot = defaults.object(forKey: Store.beforeClearKey) != nil
     }
 
     // MARK: - Persistence
@@ -295,8 +310,8 @@ final class Store: ObservableObject {
     }
 
     var firstRecordDateText: String {
-        let dates = state.records.map { $0.date }.filter { !$0.isEmpty }.sorted()
-        guard let first = dates.first else { return "—" }
+        // v2.4.6：取最小值即可，不再为一行文字整表排序
+        guard let first = state.records.map { $0.date }.filter({ !$0.isEmpty }).min() else { return "—" }
         return DayDate.mdLabel(first) + "开始"
     }
 
@@ -1345,6 +1360,7 @@ final class Store: ObservableObject {
             return
         }
         UserDefaults.standard.set(prev, forKey: Store.preimportKey)
+        refreshSnapshotFlags()
         state = st
         flushPendingSync(blocking: true)
         resetDraft()
@@ -1358,6 +1374,7 @@ final class Store: ObservableObject {
             return
         }
         UserDefaults.standard.set(prev, forKey: Store.beforeClearKey)
+        refreshSnapshotFlags()
         state = LedgerStateV2.defaultState()
         flushPendingSync(blocking: true)
         resetDraft()
@@ -1385,6 +1402,7 @@ final class Store: ObservableObject {
             return
         }
         UserDefaults.standard.set(cur, forKey: key)
+        refreshSnapshotFlags()
         state = st
         flushPendingSync(blocking: true)
         resetDraft()
@@ -1393,8 +1411,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.4.5"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "16"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.4.6"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "17"
         return "v\(short) (\(build))"
     }
 }

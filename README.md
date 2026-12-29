@@ -1,6 +1,21 @@
-# 存钱小账本（iOS / iPadOS v2.4.5）
+# 存钱小账本（iOS / iPadOS v2.4.6）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.6 新增（「挑战 → 我的」切页流畅补丁）
+
+按 iPhone 真机反馈「挑战点到我的，系统卡顿」做的极小精准流畅度补丁，功能与数据格式不变，不回退 v2.4.5 / v2.4.4 / v2.4.3 / v2.4.2 任何修复与视觉改动。
+
+- **「我的」首帧不再二次整页重绘（核心根因）**：`SettingsView` 原先 `.onAppear { loadQuick() }` 会在切入「我的」的第一帧把 `@State quickTexts` 回写一遍，触发 8 张卡片整体二次重排，恰好撞上底栏液态玻璃切换动画。现在快捷金额改为 `quickDraft: [String]?`（`nil` 时直接读 `store.state.settings.quick` 派生展示），首次出现零 State 写入，只有用户真正编辑 / 添加 / 删除时才有本地草稿，保存成功后清空草稿跟随 store。
+- **数据卡零 UserDefaults 同步读取**：`dataCard` 原先每次 `body` 求值都同步调 `UserDefaults.standard.object(forKey: corruptKey)` 与 `store.hasSnapshot(preimportKey / beforeClearKey)`。现在 `Store` 新增 `@Published private(set) var hasCorruptData / hasPreimportSnapshot / hasBeforeClearSnapshot` 三个轻量布尔缓存，只在启动、确认导入、清空、恢复快照时由 `refreshSnapshotFlags()` 刷新，渲染路径直接读布尔值。`firstRecordDateText` 也由整表排序改为 `.min()`。
+- **本月支出预算复用 Store 统计 + 周期区间按天缓存**：`budgetCard` 不再每次 `body` 自己跑 `ExpenseAnalytics.period(scope: "month")` + `inRange` + `sum`，改读 `store.monthExpenseNow`；`ExpenseAnalytics.period(scope:now:)` 增加按 `scope + 当天日期` 的线程安全缓存（最多 32 条），切页 / 输入时不再反复跑 DateFormatter 与日历计算。
+- **目标列表只排序一次**：`mainGoals` / `restGoals` 原先在 `goalCard` 内反复调用 `sortedGoals`（一次求值里排序 5～6 次），现在 `goalCard` 局部一次取 `all = sortedGoals` 再分成进行中 / 已完成暂停两组；「N 个进行中」直接用同一份数据计数。
+- **关于页长更新日志默认折叠**：`aboutCard` 之前把 v2.4.5 → v2.3.1 约 4 千多字的更新日志放在一段常显 `Text` 里，每次切页 / 输入快捷金额都要整段重排。现在只常显侧载说明、数据提示与 v2.4.6 短说明，历史更新收进「查看历史版本更新（v2.4.5 及更早）」按钮，展开才求值排版。
+- **弹窗修饰符就近挂载**：5 个 `.sheet`、`.fileExporter` / `.fileImporter`、`.confirmationDialog`、删除告警原先全部叠在 `SettingsView` 根 ScrollView 上；现在分别挂到对应的 `weeklyReviewCard` / `goalCard` / `budgetCard` / `backupCard` / `dataCard`（导入确认 `pendingImport` 留在根部），根视图挂载负担更轻，iOS 16+ 弹窗能力不变。
+- **挑战页 365 格 / 52 周每帧一次预算（核心根因）**：`ChallengeView.day365Card` 原先每个格子都调 `store.isDayDone(n)`（3 次）与 `store.todayPick`（每次内部 `DayDate.todayStr()` 都跑一遍 `DateFormatter`，365 格一帧就是 365 次日期格式化），`store.daysDone` / `weeksDone` 也被统计、进度条、重置提示反复 map + sort。现在 `day365Card` / `week52Card` 各自一次算好 `Set<Int>` 完成集合、总额、剩余与当日抽中数（`todayPick` 一帧只查一次），365/52 个格子、无障碍标签与进度条直接读这些局部值；空状态 `syncRangeTexts()` 值没变就不写 `@State`，不再触发多余二次渲染。
+- **iOS 26+ 底栏切换不重建 4 棵 NavigationStack**：`LiquidGlassTabRoot` 的 4 个 `Tab` 内容改由无属性壳视图 `HomeTabRoot / StatsTabRoot / ChallengeTabRoot / SettingsTabRoot` 承载，TabView 因选中项变化重新求值内容闭包时，非当前 Tab 的结构完全相同可直接跳过；不给 `NavigationStack` 叠额外 `.background` 或重复 `.toolbar` 修饰符（仅 `HomeTabRoot` 保留 Home 原有的 `.toolbarBackground(.hidden, for: .navigationBar)`）。
+- **容器样式核实**：`.card()` 走 `LedgerGlassPanelModifier`（纯色/半透填充 + 1px 描边，无阴影、无模糊、无 `.glassEffect`），无需再改。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.6`、`CURRENT_PROJECT_VERSION = 17`；`Store.appVersionText` 兜底、「我的 → 关于」说明与本 README 同步更新；自动发布 Release `v2.4.6`。网页端无需改动。
 
 ## v2.4.5 新增（合入 PR #1 全量审计修复 + v2.4.4 夜间精修与双卡等高）
 
@@ -177,7 +192,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.5`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.6`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -188,4 +203,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.5 (16)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.6 (17)。

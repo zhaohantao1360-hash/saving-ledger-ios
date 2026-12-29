@@ -17,9 +17,6 @@ struct ChallengeView: View {
     enum RangeField { case lo, hi }
 
     private var isRegular: Bool { hSize == .regular }
-    private var weeksDoneCount: Int { store.weeksDone.count }
-    private var w52Remaining: Double { max(0, 13780 - store.w52Total) }
-    private var d365Remaining: Double { max(0, 66795 - store.d365Total) }
 
     private var deletePlanBinding: Binding<Bool> {
         Binding(get: { deletePlanTarget != nil }, set: { if !$0 { deletePlanTarget = nil } })
@@ -150,8 +147,11 @@ struct ChallengeView: View {
 
     private func syncRangeTexts() {
         let r = store.state.challenges.d365.range
-        loText = String(r.first ?? 1)
-        hiText = String(r.last ?? 365)
+        let lo = String(r.first ?? 1)
+        let hi = String(r.last ?? 365)
+        // v2.4.6：值没变就不写 @State，避免首次出现 / 切页时无意义地再重绘一次 365 格
+        if loText != lo { loText = lo }
+        if hiText != hi { hiText = hi }
     }
 
     private func applyRange() {
@@ -168,7 +168,11 @@ struct ChallengeView: View {
     // MARK: 52-week card
 
     private var week52Card: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // v2.4.6：一次预算 Set，统计 / 进度条 / 52 格 / 重置提示共用，不再重复排序扫描
+        let doneSet: Set<Int> = Set(store.state.challenges.w52.done.keys.compactMap { Int($0) }.filter { (1...52).contains($0) })
+        let total: Double = Double(doneSet.reduce(0) { (acc: Int, w: Int) -> Int in acc + w * 10 })
+        let remaining: Double = max(0, 13780 - total)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("52 周存钱法")
                     .font(.headline)
@@ -183,12 +187,12 @@ struct ChallengeView: View {
                 .foregroundStyle(Theme.subtext)
 
             HStack(spacing: 8) {
-                chalStat(value: "\(weeksDoneCount)", unit: "/52", label: "已完成")
-                chalStat(value: Money.s(store.w52Total), unit: nil, label: "已存下")
-                chalStat(value: Money.s(w52Remaining), unit: nil, label: "还差")
+                chalStat(value: "\(doneSet.count)", unit: "/52", label: "已完成")
+                chalStat(value: Money.s(total), unit: nil, label: "已存下")
+                chalStat(value: Money.s(remaining), unit: nil, label: "还差")
             }
 
-            ProgressBar(progress: Double(weeksDoneCount) / 52.0, height: 8, colors: [Theme.goldDeep, Theme.gold])
+            ProgressBar(progress: Double(doneSet.count) / 52.0, height: 8, colors: [Theme.goldDeep, Theme.gold])
 
             Toggle(isOn: Binding(get: { store.state.settings.autoRecordChallenge },
                                 set: { store.setAutoRecordChallenge($0) })) {
@@ -200,7 +204,7 @@ struct ChallengeView: View {
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 6)], spacing: 6) {
                 ForEach(1...52, id: \.self) { w in
-                    WeekCellView(week: w, done: store.isWeekDone(w)) {
+                    WeekCellView(week: w, done: doneSet.contains(w)) {
                         store.toggleWeek(w)
                     }
                 }
@@ -211,14 +215,21 @@ struct ChallengeView: View {
             Button("取消", role: .cancel) {}
             Button("确认重置", role: .destructive) { store.resetChallenge52() }
         } message: {
-            Text("会清掉 \(weeksDoneCount) 个打卡标记，已经记进账本的记录会保留（那都是真的存下的钱）。")
+            Text("会清掉 \(doneSet.count) 个打卡标记，已经记进账本的记录会保留（那都是真的存下的钱）。")
         }
     }
 
     // MARK: 365-day card
 
     private var day365Card: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // v2.4.6：切页卡顿主因之一——以前 365 格每格都调 store.todayPick（每次 DateFormatter），
+        // 且 daysDone 被反复 map+sort。现在一次预算好 Set / 总额 / 今日抽中数字，格子直接读局部值。
+        let doneSet: Set<Int> = Set(store.state.challenges.d365.done.keys.compactMap { Int($0) }.filter { (1...365).contains($0) })
+        let total: Double = Double(doneSet.reduce(0) { (acc: Int, d: Int) -> Int in acc + d })
+        let remaining: Double = max(0, 66795 - total)
+        let pick: Int? = store.state.challenges.d365.picks[DayDate.todayStr()]
+        let columns: [GridItem] = gridColumns365
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("365 天存钱法")
                     .font(.headline)
@@ -233,7 +244,7 @@ struct ChallengeView: View {
                 .foregroundStyle(Theme.subtext)
 
             HStack(spacing: 10) {
-                pickBox
+                pickBox(pick: pick, doneSet: doneSet)
                 Spacer(minLength: 6)
                 Button("抽一个") { store.pick365() }
                     .font(.footnote.weight(.semibold))
@@ -246,7 +257,7 @@ struct ChallengeView: View {
             .padding(10)
             .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            if let p = store.todayPick, !store.isDayDone(p) {
+            if let p = pick, !doneSet.contains(p) {
                 Button {
                     store.toggle365(p)
                 } label: {
@@ -291,32 +302,38 @@ struct ChallengeView: View {
             }
 
             HStack(spacing: 8) {
-                chalStat(value: "\(store.daysDone.count)", unit: "/365", label: "已完成")
-                chalStat(value: Money.s(store.d365Total), unit: nil, label: "已存下")
-                chalStat(value: Money.s(d365Remaining), unit: nil, label: "还差")
+                chalStat(value: "\(doneSet.count)", unit: "/365", label: "已完成")
+                chalStat(value: Money.s(total), unit: nil, label: "已存下")
+                chalStat(value: Money.s(remaining), unit: nil, label: "还差")
             }
 
-            ProgressBar(progress: Double(store.daysDone.count) / 365.0, height: 8)
+            ProgressBar(progress: Double(doneSet.count) / 365.0, height: 8)
 
-            LazyVGrid(columns: gridColumns365, spacing: 3) {
-                ForEach(1...365, id: \.self) { n in
-                    Button {
-                        store.toggle365(n)
-                    } label: {
-                        DayCellView(n: n, done: store.isDayDone(n), picked: store.todayPick == n)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("存下 ¥\(n)" + (store.isDayDone(n) ? "，已完成" : (store.todayPick == n ? "，今天抽中" : "，未完成")))
-                    .accessibilityAddTraits(store.isDayDone(n) ? AccessibilityTraits.isSelected : AccessibilityTraits())
-                }
-            }
+            day365Grid(doneSet: doneSet, pick: pick, columns: columns)
         }
         .card()
         .alert("重置 365 天挑战", isPresented: $showReset365) {
             Button("取消", role: .cancel) {}
             Button("确认重置", role: .destructive) { store.resetChallenge365() }
         } message: {
-            Text("会清掉 \(store.daysDone.count) 个打卡标记，已经记进账本的记录会保留（那都是真的存下的钱）。")
+            Text("会清掉 \(doneSet.count) 个打卡标记，已经记进账本的记录会保留（那都是真的存下的钱）。")
+        }
+    }
+
+    private func day365Grid(doneSet: Set<Int>, pick: Int?, columns: [GridItem]) -> some View {
+        LazyVGrid(columns: columns, spacing: 3) {
+            ForEach(1...365, id: \.self) { n in
+                let isDone = doneSet.contains(n)
+                let isPicked = pick == n
+                Button {
+                    store.toggle365(n)
+                } label: {
+                    DayCellView(n: n, done: isDone, picked: isPicked)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("存下 ¥\(n)" + (isDone ? "，已完成" : (isPicked ? "，今天抽中" : "，未完成")))
+                .accessibilityAddTraits(isDone ? AccessibilityTraits.isSelected : AccessibilityTraits())
+            }
         }
     }
 
@@ -326,12 +343,12 @@ struct ChallengeView: View {
     }
 
     @ViewBuilder
-    private var pickBox: some View {
-        if let p = store.todayPick {
+    private func pickBox(pick: Int?, doneSet: Set<Int>) -> some View {
+        if let p = pick {
             HStack(spacing: 2) {
                 Text("今天抽到").font(.footnote).foregroundStyle(Theme.subtext)
                 Text("¥\(p)").font(.footnote.weight(.bold)).monospacedDigit().foregroundStyle(Theme.gold)
-                if store.isDayDone(p) {
+                if doneSet.contains(p) {
                     Text(" · 已存").font(.caption).foregroundStyle(Theme.mint)
                 }
             }

@@ -188,36 +188,65 @@ struct LiquidGlassTabRoot: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab(value: AppTab.home) {
-                NavigationStack {
-                    HomeView()
-                        .toolbarBackground(.hidden, for: .navigationBar)
-                }
+                HomeTabRoot()
             } label: {
                 Label(AppTab.home.title, systemImage: AppTab.home.icon)
             }
             Tab(value: AppTab.stats) {
-                NavigationStack {
-                    StatsView()
-                }
+                StatsTabRoot()
             } label: {
                 Label(AppTab.stats.title, systemImage: AppTab.stats.icon)
             }
             Tab(value: AppTab.challenge) {
-                NavigationStack {
-                    ChallengeView()
-                }
+                ChallengeTabRoot()
             } label: {
                 Label(AppTab.challenge.title, systemImage: AppTab.challenge.icon)
             }
             Tab(value: AppTab.settings) {
-                NavigationStack {
-                    SettingsView()
-                }
+                SettingsTabRoot()
             } label: {
                 Label(AppTab.settings.title, systemImage: AppTab.settings.icon)
             }
         }
         .tint(Theme.mint)
+    }
+}
+
+// v2.4.6：4 个 Tab 内容改由无状态壳视图承载。
+// 以前直接把 NavigationStack { XxxView() } 写在 Tab 内容闭包里，每次点底栏切换选中项、
+// TabView 重新求值内容闭包时，4 个 NavigationStack 都可能被重新构建；
+// 换成无属性壳后，选中项之外的分支结构完全相同，SwiftUI 可以直接跳过，不再带着
+// 挑战页 365 格 / 我的页 8 张卡一起重算，切页更跟手。
+private struct HomeTabRoot: View {
+    var body: some View {
+        NavigationStack {
+            HomeView()
+                .toolbarBackground(.hidden, for: .navigationBar)
+        }
+    }
+}
+
+private struct StatsTabRoot: View {
+    var body: some View {
+        NavigationStack {
+            StatsView()
+        }
+    }
+}
+
+private struct ChallengeTabRoot: View {
+    var body: some View {
+        NavigationStack {
+            ChallengeView()
+        }
+    }
+}
+
+private struct SettingsTabRoot: View {
+    var body: some View {
+        NavigationStack {
+            SettingsView()
+        }
     }
 }
 
