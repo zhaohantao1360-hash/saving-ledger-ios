@@ -1,6 +1,16 @@
-# 存钱小账本（iOS / iPadOS v2.4.1）
+# 存钱小账本（iOS / iPadOS v2.4.2）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.2 新增（满帧根治 + 顶部状态栏遮罩修复）
+
+根据 iPhone（iOS 27.3.1）真机 92 秒录屏实测（平均 29.1fps）做的帧率根治与显示 Bug 修复，功能与数据格式不变：
+
+- **彻底去掉「玻璃套玻璃」的 .glassEffect 离屏开销（核心根因）**：「记一笔花钱」一屏曾同时存在玻璃大卡片 + 24+ 个实时折射的 `.glassEffect(.regular.interactive())` 胶囊，GPU 每帧重复多层玻璃采样，全站 29fps 发粘、滑动掉帧。v2.4.2 起**只保留系统原生 Liquid Glass `TabView` 底栏**（`LiquidGlassTabRoot` 不动），让它继续保持 iOS 26/27 最丝滑的原生玻璃；`LedgerGlassPanelModifier`、`CardModifier`、`TintedCardModifier`、`StatCard` 等所有卡片全部去掉 `.glassEffect()`，改为零 GPU 离屏开销的干净高质感半透 / 实色卡片——白天 `Color.white 0.92`、夜间 `#141C2B`，配 1px 极轻描边（白天黑 0.06 / 夜间白 0.08），带主题色的卡片叠一层很轻的语义色渐变；`LedgerGlassChipModifier`、`GlassChipButtonStyle` 全部胶囊 / 按钮去掉 `.glassEffect` 与 `GlassEffectContainer`，改为轻量微透 `Capsule()` 填充 + 1px 描边，按压即时 `opacity(0.84)` / 极轻 `scale(0.96)`（0.05s，点击延迟为零）；`GlassGroup` 退化为透传分组；`ToastHost` 改用轻薄实色胶囊。保留翡翠-薄荷 Hero「全部目标加起来」与桃橙「本月花出」两张渐变主卡。
+- **修复顶部内容滚动撞进时间 / 灵动岛**：v2.4.1 隐藏导航栏后，向上滚动的内容会直接穿到状态栏下面与时间 / 灵动岛叠在一起。现在 `HomeView` 的 `ScrollView` 顶部加一层随浅色 / 深色主题变化的 `TopSafeAreaMask`（盖住状态栏安全区 + 12pt 柔和淡出，纯色零离屏开销），滚上去的卡片干净地收进遮罩；`StatsView` / `ChallengeView` / `SettingsView` 去掉 `.toolbarBackground(.hidden)`，滚到顶部时由系统原生导航栏提供背景，不再与标题撞车。
+- **挑战页网格轻量化核实**：52 周与 365 天网格均为 `LazyVGrid`，每格保持最轻量的纯色 `RoundedRectangle` + `Text`（无阴影 / 无模糊），切到挑战页零顿挫。
+- **流水筛选菜单与「记一笔」表单**：`Menu` 保持系统原生样式（无自绘大阴影）；`RecordFormCard` 继续只观察独立的 `RecordFormState`，点金额输入 / 快捷金额 / 分类不触发 `HomeView` 其它区块重绘。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.2`、`CURRENT_PROJECT_VERSION = 13`；`Store.appVersionText` 兜底、「我的 → 关于」说明与 `README` 同步更新；自动发布 Release `v2.4.2`。网页端无需改动。
 
 ## v2.4.1 新增（真机截图玻璃精修）
 
@@ -134,7 +144,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.1`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.2`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -145,4 +155,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.1 (12)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.2 (13)。

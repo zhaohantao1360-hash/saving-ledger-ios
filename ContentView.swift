@@ -178,7 +178,6 @@ struct LiquidGlassTabRoot: View {
             Tab(value: AppTab.stats) {
                 NavigationStack {
                     StatsView()
-                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
             } label: {
                 Label(AppTab.stats.title, systemImage: AppTab.stats.icon)
@@ -186,7 +185,6 @@ struct LiquidGlassTabRoot: View {
             Tab(value: AppTab.challenge) {
                 NavigationStack {
                     ChallengeView()
-                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
             } label: {
                 Label(AppTab.challenge.title, systemImage: AppTab.challenge.icon)
@@ -194,7 +192,6 @@ struct LiquidGlassTabRoot: View {
             Tab(value: AppTab.settings) {
                 NavigationStack {
                     SettingsView()
-                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
             } label: {
                 Label(AppTab.settings.title, systemImage: AppTab.settings.icon)
@@ -220,17 +217,14 @@ struct LegacyCompactRootView: View {
             case .stats:
                 NavigationStack {
                     StatsView()
-                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
             case .challenge:
                 NavigationStack {
                     ChallengeView()
-                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
             case .settings:
                 NavigationStack {
                     SettingsView()
-                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
             }
         }
@@ -335,7 +329,6 @@ struct RegularRootView: View {
                     .frame(width: 1)
                 NavigationStack {
                     detailView
-                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

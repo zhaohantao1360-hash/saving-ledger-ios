@@ -60,6 +60,8 @@ struct HomeView: View {
             .padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
+        // v2.4.2：顶部安全区遮罩，滚上去的内容干净收进遮罩，不再撞进时间 / 灵动岛
+        .overlay(alignment: .top) { TopSafeAreaMask() }
         .background(BackgroundView())
         // v2.4.1：隐藏系统大标题导航栏，把「总览」放进滚动内容顶部，收紧上方留白（仍遵守顶部安全区，不贴撞灵动岛）
         .toolbar(.hidden, for: .navigationBar)
@@ -225,7 +227,7 @@ struct HomeView: View {
     // MARK: Goal chips
 
     private var goalChips: some View {
-        // v2.4.0：每个 chip 都是独立原生玻璃胶囊（横向 ScrollView 内不套 GlassEffectContainer，避免滚动容器布局异常）
+        // v2.4.2：轻量纯色胶囊芯片横向滚动，无 .glassEffect 嵌套
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(store.activeGoals) { g in
@@ -748,35 +750,20 @@ struct RecordFormCard: View {
 
     @ViewBuilder
     private var typeSegment: some View {
-        if #available(iOS 26.0, *) {
-            GlassGroup(spacing: 4) {
-                HStack(spacing: 6) {
-                    segmentButton(title: "存入", active: form.recordMode == "in", tint: Theme.mint) {
-                        store.setRecordMode("in")
-                    }
-                    segmentButton(title: "取出", active: form.recordMode == "out", tint: Theme.out) {
-                        store.setRecordMode("out")
-                    }
-                    segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral) {
-                        store.setRecordMode("expense")
-                    }
-                }
+        // v2.4.2：去掉 iOS 26 玻璃分段，统一成轻量纯色胶囊的分段容器
+        HStack(spacing: 0) {
+            segmentButton(title: "存入", active: form.recordMode == "in", tint: Theme.mint) {
+                store.setRecordMode("in")
             }
-        } else {
-            HStack(spacing: 0) {
-                segmentButton(title: "存入", active: form.recordMode == "in", tint: Theme.mint) {
-                    store.setRecordMode("in")
-                }
-                segmentButton(title: "取出", active: form.recordMode == "out", tint: Theme.out) {
-                    store.setRecordMode("out")
-                }
-                segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral) {
-                    store.setRecordMode("expense")
-                }
+            segmentButton(title: "取出", active: form.recordMode == "out", tint: Theme.out) {
+                store.setRecordMode("out")
             }
-            .padding(3)
-            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral) {
+                store.setRecordMode("expense")
+            }
         }
+        .padding(3)
+        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func segmentButton(title: String, active: Bool, tint: Color, action: @escaping () -> Void) -> some View {

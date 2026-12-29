@@ -1,6 +1,30 @@
 import SwiftUI
 import UIKit
 
+// MARK: - v2.4.2 顶部安全区遮罩
+
+/// v2.4.2：盖住状态栏 / 灵动岛区域的顶部遮罩。
+/// v2.4.1 隐藏导航栏后，向上滚动的内容会直接穿进时间 / 灵动岛下面叠成一团；
+/// 把这个遮罩作为 ScrollView 的 top overlay，内容滚到下方就干净地收进遮罩，不再重叠。
+/// 颜色随浅色 / 深色主题变化（Theme.bgTop），底部 12pt 柔和淡出；纯色绘制零离屏开销。
+struct TopSafeAreaMask: View {
+    var body: some View {
+        GeometryReader { geo in
+            let inset = max(geo.safeAreaInsets.top, 0)
+            VStack(spacing: 0) {
+                Theme.bgTop
+                    .frame(height: inset + 1)
+                LinearGradient(colors: [Theme.bgTop, Theme.bgTop.opacity(0)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 12)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - App appearance mode (v2.3.1)
 
 enum AppThemeMode: String, CaseIterable, Identifiable {
@@ -98,6 +122,10 @@ enum Theme {
     static let inputFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
     static let selectionRing = dyn(0x0F172A, 0xFFFFFF)
     static let toastBg = dyn(0xFFFFFF, 0x0A1C15, lightAlpha: 0.98, darkAlpha: 0.96)
+    // v2.4.2：干净高质感卡片底与轻描边（零 GPU 离屏）：白天白 0.92 / 夜间 #141C2B
+    static let cardPanelFill = dyn(0xFFFFFF, 0x141C2B, lightAlpha: 0.92, darkAlpha: 1.0)
+    static let cardPanelStroke = dyn(0x000000, 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
+    static let chipFill = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.07)
 
     // Accents
     static let mint = dyn(0x036B4C, 0x34D399)
@@ -193,9 +221,12 @@ struct BackgroundView: View {
     }
 }
 
-// MARK: - v2.4.0 Liquid Glass primitives (iOS 26+，低版本优雅回退)
+// MARK: - v2.4.2 lightweight chip / card primitives (零 GPU 离屏，满帧丝滑)
+// v2.4.0 曾把卡片和 24+ 个胶囊做成 .glassEffect 液态玻璃，真机录屏实锤：
+// 「玻璃套玻璃」让 GPU 每帧重复多层折射采样，全站掉到 ~29fps 发粘。
+// v2.4.2 起只保留系统原生 Liquid Glass TabView 底栏，卡片与胶囊全部改为纯色 / 微透平面绘制。
 
-/// Liquid Glass 支持下可选的芯片形状（胶囊 / 圆角矩形）。
+/// 芯片形状（胶囊 / 圆角矩形）。
 enum LedgerGlassShape {
     case capsule
     case rounded(CGFloat)
@@ -210,9 +241,9 @@ enum LedgerGlassShape {
     }
 }
 
-/// v2.4.0：统一封装可点击的玻璃芯片（快捷金额、按计划 / 零钱凑整、分类胶囊、目标切换、模式切换等）。
-/// - iOS 26+：`.glassEffect(.regular.tint(...).interactive(), in:)`，系统原生 GPU 液态玻璃，自带跟手按压高光 / 回弹；
-/// - iOS 16–25：保留原来的轻渐变 + 细边胶囊回退。
+/// v2.4.2：统一封装可点击的胶囊芯片（快捷金额、按计划 / 零钱凑整、分类胶囊、目标切换、模式切换等）。
+/// 轻量纯色 / 微透 Capsule 填充 + 1px 细描边，零 .glassEffect、零离屏渲染；
+/// 按压反馈交给 GlassChipButtonStyle 的即时 opacity / 极轻 scale(0.97)。
 struct LedgerGlassChipModifier: ViewModifier {
     var tint: Color
     var isSelected: Bool
@@ -220,63 +251,28 @@ struct LedgerGlassChipModifier: ViewModifier {
     var alwaysTint: Bool
     var interactive: Bool
 
-    @ViewBuilder
+    private var fill: Color {
+        if isSelected { return tint.opacity(0.20) }
+        if alwaysTint { return tint.opacity(0.13) }
+        return Theme.chipFill
+    }
+
+    private var stroke: Color {
+        if isSelected { return tint.opacity(0.55) }
+        if alwaysTint { return tint.opacity(0.36) }
+        return Theme.stroke
+    }
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            glassBody(content)
-        } else {
-            legacyBody(content)
-        }
-    }
-
-    @available(iOS 26.0, *)
-    @ViewBuilder
-    private func glassBody(_ content: Content) -> some View {
-        let glass = makeGlass()
-        switch shape {
-        case .capsule:
-            content.glassEffect(glass, in: Capsule())
-        case .rounded(let radius):
-            content.glassEffect(glass, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-        }
-    }
-
-    @available(iOS 26.0, *)
-    private func makeGlass() -> Glass {
-        var glass = Glass.regular
-        if isSelected {
-            glass = glass.tint(tint.opacity(0.42))
-        } else if alwaysTint {
-            glass = glass.tint(tint.opacity(0.22))
-        }
-        if interactive {
-            glass = glass.interactive()
-        }
-        return glass
-    }
-
-    private var legacyFill: AnyShapeStyle {
-        if isSelected || alwaysTint {
-            let top = tint.opacity(isSelected ? 0.26 : 0.20)
-            let bottom = tint.opacity(isSelected ? 0.10 : 0.08)
-            return AnyShapeStyle(LinearGradient(colors: [top, bottom], startPoint: .topLeading, endPoint: .bottomTrailing))
-        }
-        return AnyShapeStyle(LinearGradient(colors: [Theme.controlFill, Theme.controlFillSoft], startPoint: .topLeading, endPoint: .bottomTrailing))
-    }
-
-    private var legacyStroke: Color {
-        (isSelected || alwaysTint) ? tint.opacity(0.5) : Theme.stroke
-    }
-
-    private func legacyBody(_ content: Content) -> some View {
         content
-            .background(legacyFill, in: shape.anyShape)
-            .overlay(shape.anyShape.stroke(legacyStroke, lineWidth: 1))
+            .background(fill, in: shape.anyShape)
+            .overlay(shape.anyShape.stroke(stroke, lineWidth: 1))
     }
 }
 
-/// v2.4.0：卡片 / 面板级玻璃（Toast、入口卡、统计卡、常规卡片）。
-/// iOS 26+ 用 `.glassEffect(.regular, in: RoundedRectangle(cornerRadius:))`；低版本保持原有渐变卡面 + 细描边。
+/// v2.4.2：卡片 / 面板（统计卡、常规卡片、入口卡等）。
+/// 干净高质感实 / 半透纯色卡片：白天 Color.white 0.92、夜间 #141C2B，配 1px 极轻描边
+/// （白天黑 0.06 / 夜间白 0.08），零 .glassEffect、零离屏采样；带 tint 时叠一层很轻的语义色渐变。
 struct LedgerGlassPanelModifier: ViewModifier {
     var cornerRadius: CGFloat = 22
     var tint: Color? = nil
@@ -284,42 +280,30 @@ struct LedgerGlassPanelModifier: ViewModifier {
     var legacyFills: [Color]? = nil
     var legacyStrokes: [Color]? = nil
 
-    @ViewBuilder
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            // v2.4.1：系统原生液态玻璃自带高光 / 折射边缘，不再叠加任何手写描边（避免双层边框发脏）
-            content.glassEffect(glassValue, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        } else {
-            legacyBody(content)
-        }
-    }
-
-    @available(iOS 26.0, *)
-    private var glassValue: Glass {
-        if let tint = tint {
-            return .regular.tint(tint.opacity(tintOpacity))
-        }
-        return .regular
-    }
-
-    private func legacyBody(_ content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let fills = legacyFills ?? [Theme.cardFill, Theme.cardFill2]
-        let strokes = legacyStrokes ?? [Theme.cardHighlight, tint?.opacity(0.36) ?? Theme.cardStroke]
-        return content
-            .background(
-                shape.fill(LinearGradient(colors: fills, startPoint: .topLeading, endPoint: .bottomTrailing))
-            )
-            .overlay(
-                shape.strokeBorder(
-                    LinearGradient(colors: strokes, startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1
-                )
-            )
+        let corner = shape
+        let strength = min(0.24, tintOpacity)
+        content
+            .background {
+                ZStack {
+                    corner.fill(Theme.cardPanelFill)
+                    if let tint = tint {
+                        corner.fill(
+                            LinearGradient(colors: [tint.opacity(strength), tint.opacity(strength * 0.12)],
+                                           startPoint: .topTrailing, endPoint: .bottomLeading)
+                        )
+                    }
+                }
+            }
+            .overlay(corner.strokeBorder(Theme.cardPanelStroke, lineWidth: 1))
     }
 }
 
-/// v2.4.0：把相邻的玻璃元素放进同一个 GlassEffectContainer，共享采样并提升渲染性能；低版本直接透传。
+/// v2.4.2：兼容旧调用点的透传分组——不再包 GlassEffectContainer（已无玻璃元素需要共享采样）。
 struct GlassGroup<Content: View>: View {
     var spacing: CGFloat
     private let content: Content
@@ -330,31 +314,19 @@ struct GlassGroup<Content: View>: View {
     }
 
     var body: some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                GlassEffectContainer(spacing: spacing) { content }
-            } else {
-                content
-            }
-        }
+        content
     }
 }
 
-/// v2.4.0：芯片按钮的按压反馈。iOS 26+ 交给 `.glassEffect(...interactive())` 的原生按压高光 / 回弹，
-/// 不再叠加自定义缩放动画；低版本保持原来的 0.07s 轻弹。
+/// v2.4.2：芯片按钮的按压反馈（全系统统一）：按下即时 opacity 0.84 + 极轻 scale，0.05s 回弹，无动画阻塞。
 struct GlassChipButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.96
 
-    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        if #available(iOS 26.0, *) {
-            configuration.label
-        } else {
-            configuration.label
-                .opacity(configuration.isPressed ? 0.86 : 1)
-                .scaleEffect(configuration.isPressed ? scale : 1)
-                .animation(.easeOut(duration: 0.07), value: configuration.isPressed)
-        }
+        configuration.label
+            .opacity(configuration.isPressed ? 0.84 : 1)
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.easeOut(duration: 0.05), value: configuration.isPressed)
     }
 }
 
@@ -387,56 +359,33 @@ struct CardModifier: ViewModifier {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .ledgerGlassPanel(cornerRadius: 22)
-            // v2.3.5：卡片不再投阴影（离屏合成掉帧），层次靠渐变卡面 + 高光细描边
-            // v2.4.0：iOS 26+ 换成系统原生 Liquid Glass 面板
+            // v2.3.5：卡片不再投阴影（离屏合成掉帧）
+            // v2.4.2：改为干净纯色卡片 + 极轻 1px 描边，彻底去掉 .glassEffect 离屏开销
     }
 }
 
-/// v2.3.3：跟随主题色的柔和渐变铺底 / 光晕（目标卡、周回顾、冷静池等）
-/// v2.4.0：iOS 26+ 换成带轻 tint 的原生 Liquid Glass 卡片，低版本保持渐变铺底。
+/// v2.3.3：跟随主题色的柔和渐变铺底（目标卡、周回顾、冷静池等）
+/// v2.4.2：去掉 .glassEffect，改为干净纯色卡片 + 一层很轻的主题色渐变。
 struct TintedCardModifier: ViewModifier {
     var tint: Color
     var padding: CGFloat = 18
     var strength: Double = 0.28
 
     func body(content: Content) -> some View {
-        let base = content
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-        Group {
-            if #available(iOS 26.0, *) {
-                // v2.4.1：只保留原生 .glassEffect 的 tint 玻璃面板，不再叠加任何 .overlay 描边
-                base.glassEffect(.regular.tint(tint.opacity(min(0.32, strength * 0.75))),
-                                 in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            } else {
-                base
-                    .background(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(
-                                LinearGradient(colors: [Theme.cardFill, Theme.cardFill2],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                            )
-                            .overlay(
-                                ZStack {
-                                    RadialGradient(colors: [tint.opacity(strength), .clear],
-                                                   center: .topTrailing, startRadius: 4, endRadius: 280)
-                                    LinearGradient(colors: [tint.opacity(strength * 0.35), .clear],
-                                                   startPoint: .bottomLeading, endPoint: .topTrailing)
-                                }
-                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            )
+            .background {
+                ZStack {
+                    shape.fill(Theme.cardPanelFill)
+                    shape.fill(
+                        LinearGradient(colors: [tint.opacity(strength * 0.55), tint.opacity(strength * 0.10)],
+                                       startPoint: .topTrailing, endPoint: .bottomLeading)
                     )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(colors: [Theme.cardHighlight, tint.opacity(0.36)],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                lineWidth: 1
-                            )
-                    )
+                }
             }
-        }
-        // v2.3.5：去掉跟随主题色的投影，保留渐变卡面 + 顶部光晕 + 主题色描边
+            .overlay(shape.strokeBorder(Theme.cardPanelStroke, lineWidth: 1))
     }
 }
 
@@ -632,10 +581,11 @@ struct ToastHost: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .ledgerGlassPanel(
-                    cornerRadius: 14,
-                    legacyFills: [Theme.toastBg, Theme.toastBg],
-                    legacyStrokes: [Theme.stroke, Theme.stroke]
+                // v2.4.2：Toast 用轻薄实色胶囊，不要实时玻璃
+                .background(Theme.toastBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Theme.cardPanelStroke, lineWidth: 1)
                 )
                 .padding(.horizontal, 20)
                 .padding(.bottom, hSize == .regular ? 22 : 88)

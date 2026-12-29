@@ -386,43 +386,28 @@ struct ExpenseStatsView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
+            // v2.4.2：统一轻量纯色胶囊分段，去掉 iOS 26 玻璃套玻璃
             modeRow
                 .padding(4)
-                .background(isGlassOS ? Color.clear : Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(isGlassOS ? Color.clear : Theme.stroke, lineWidth: 1)
+                        .stroke(Theme.stroke, lineWidth: 1)
                 )
 
-            GlassGroup(spacing: 4) {
-                HStack(spacing: 8) {
-                    rangeChip(periodWord, on: range == "current") { range = "current" }
-                    rangeChip("近 6 " + unitName, on: range == "recent") { range = "recent" }
-                    Spacer(minLength: 0)
-                }
+            HStack(spacing: 8) {
+                rangeChip(periodWord, on: range == "current") { range = "current" }
+                rangeChip("近 6 " + unitName, on: range == "recent") { range = "recent" }
+                Spacer(minLength: 0)
             }
         }
     }
 
-    private var isGlassOS: Bool {
-        if #available(iOS 26.0, *) { return true }
-        return false
-    }
-
     @ViewBuilder
     private var modeRow: some View {
-        if #available(iOS 26.0, *) {
-            GlassGroup(spacing: 4) {
-                HStack(spacing: 6) {
-                    modeButton("按周", on: mode == "week") { mode = "week" }
-                    modeButton("按月", on: mode == "month") { mode = "month" }
-                }
-            }
-        } else {
-            HStack(spacing: 0) {
-                modeButton("按周", on: mode == "week") { mode = "week" }
-                modeButton("按月", on: mode == "month") { mode = "month" }
-            }
+        HStack(spacing: 0) {
+            modeButton("按周", on: mode == "week") { mode = "week" }
+            modeButton("按月", on: mode == "month") { mode = "month" }
         }
     }
 
@@ -943,13 +928,11 @@ struct ExpenseStatsView: View {
                 }
                 .buttonStyle(.plain)
             }
-            GlassGroup(spacing: 4) {
-                HStack(spacing: 8) {
-                    listScopeChip("week", "本周")
-                    listScopeChip("month", "本月")
-                    listScopeChip("all", "全部")
-                    Spacer(minLength: 0)
-                }
+            HStack(spacing: 8) {
+                listScopeChip("week", "本周")
+                listScopeChip("month", "本月")
+                listScopeChip("all", "全部")
+                Spacer(minLength: 0)
             }
             if listExpenses.isEmpty {
                 VStack(spacing: 6) {

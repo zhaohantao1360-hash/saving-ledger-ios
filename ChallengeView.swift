@@ -76,19 +76,14 @@ struct ChallengeView: View {
 
     @ViewBuilder
     private var sectionPicker: some View {
-        if #available(iOS 26.0, *) {
-            GlassGroup(spacing: 4) {
-                HStack(spacing: 6) { sectionButtons }
-            }
-        } else {
-            HStack(spacing: 4) { sectionButtons }
-                .padding(4)
-                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Theme.stroke, lineWidth: 1)
-                )
-        }
+        // v2.4.2：统一轻量纯色胶囊分段，去掉 iOS 26 玻璃套玻璃
+        HStack(spacing: 4) { sectionButtons }
+            .padding(4)
+            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.stroke, lineWidth: 1)
+            )
     }
 
     @ViewBuilder

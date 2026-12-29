@@ -133,25 +133,17 @@ struct StatsView: View {
 
     @ViewBuilder
     private var statsSubTabs: some View {
-        if #available(iOS 26.0, *) {
-            GlassGroup(spacing: 4) {
-                HStack(spacing: 6) {
-                    statsSubTabButton("💰 存钱", "save")
-                    statsSubTabButton("💸 花钱", "expense")
-                }
-            }
-        } else {
-            HStack(spacing: 4) {
-                statsSubTabButton("💰 存钱", "save")
-                statsSubTabButton("💸 花钱", "expense")
-            }
-            .padding(4)
-            .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Theme.stroke, lineWidth: 1)
-            )
+        // v2.4.2：统一轻量纯色胶囊分段，去掉 iOS 26 玻璃套玻璃
+        HStack(spacing: 4) {
+            statsSubTabButton("💰 存钱", "save")
+            statsSubTabButton("💸 花钱", "expense")
         }
+        .padding(4)
+        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.stroke, lineWidth: 1)
+        )
     }
 
     private func statsSubTabButton(_ title: String, _ key: String) -> some View {
