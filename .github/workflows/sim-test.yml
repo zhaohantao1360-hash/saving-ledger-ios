@@ -1,0 +1,289 @@
+name: Simulator Test (manual)
+
+# 仅手动触发：不会在 push / pull_request 时运行，不拖慢或干扰正常构建。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sim-test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare artifacts directory & environment log
+        run: |
+          mkdir -p sim-artifacts
+          {
+            echo "== Date (UTC) =="
+            date -u
+            echo
+            echo "== Runner =="
+            echo "Runner image: $ImageOS $ImageVersion"
+            echo "Workflow: $GITHUB_WORKFLOW  run: $GITHUB_RUN_ID  attempt: $GITHUB_RUN_ATTEMPT"
+            echo
+            echo "== Commit =="
+            git rev-parse HEAD
+            git log -1 --format='%h %s'
+            echo
+            echo "== macOS =="
+            sw_vers
+            echo
+            echo "== Xcode =="
+            xcodebuild -version
+            echo
+            echo "== Swift =="
+            swift --version
+            echo
+            echo "== App version (project.yml) =="
+            grep -m2 -E 'MARKETING_VERSION|CURRENT_PROJECT_VERSION' project.yml
+          } 2>&1 | tee sim-artifacts/env.log
+
+      - name: Swift unit tests (macOS CLI)
+        run: |
+          set -o pipefail
+          {
+            echo "\$ swiftc CSVSanitizer.swift ci/CSVSanitizerTests.swift -o /tmp/csv-test && /tmp/csv-test"
+            swiftc CSVSanitizer.swift ci/CSVSanitizerTests.swift -o /tmp/csv-test
+            /tmp/csv-test
+            echo "csv-sanitizer-test: PASS"
+          } 2>&1 | tee sim-artifacts/csv-sanitizer-test.log
+
+      # 附加检查（不改 App 源码，只在 /tmp 写临时测试文件）：
+      # Models.swift / Expense.swift 仅依赖 Foundation，可独立编译；用它们跑少量纯逻辑断言。
+      # 该步骤非阻塞（continue-on-error），结果写入单独的 extra-cli-tests.log。
+      - name: Additional standalone CLI checks (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            echo "== Standalone compile/typecheck: Models.swift + Expense.swift (Foundation only) =="
+          cat > /tmp/extra-cli-test.swift <<'SWIFT'
+          import Foundation
+
+          @main
+          enum ExtraCliTest {
+              static func main() {
+                  // Money.round2 / shortNum
+                  expect(Money.round2(12.345) == 12.35 || Money.round2(12.345) == 12.34, "round2 keeps 2 decimals")
+                  expect(Money.round2(.infinity) == 0, "round2(infinity) clamps to 0")
+                  expect(Money.round2(1e15) <= Money.maxAmount && Money.round2(1e15) > 999_999_999_998, "round2 clamps huge values")
+                  expect(Money.shortNum(12000) == "1.2万", "shortNum 12000")
+
+                  // ISODate / DayDate
+                  expect(DayDate.isValid("2026-12-30"), "valid day string")
+                  expect(!DayDate.isValid("2026-13-40"), "invalid day string rejected")
+                  expect(ISODate.parse("2026-12-30") != nil, "ISODate parses YYYY-MM-DD")
+                  expect(ISODate.parse("not-a-date") == nil, "ISODate rejects garbage")
+
+                  // VoiceLedgerParser basic parse
+                  let r = VoiceLedgerParser.parse("午饭 35", now: Date(timeIntervalSince1970: 1_790_000_000))
+                  expect(r.ok, "voice parse ok for '午饭 35'")
+                  expect(r.kind == "expense", "voice parse kind expense")
+                  expect(r.amount == 35, "voice parse amount 35, got \(r.amount)")
+
+                  print("Extra standalone CLI checks passed")
+              }
+
+              static func expect(_ cond: Bool, _ msg: String, file: StaticString = #filePath, line: UInt = #line) {
+                  precondition(cond, msg, file: file, line: line)
+              }
+          }
+          SWIFT
+          swiftc Models.swift Expense.swift /tmp/extra-cli-test.swift -o /tmp/extra-cli-test
+          /tmp/extra-cli-test
+          echo "extra-cli-checks: PASS"
+          } 2>&1 | tee sim-artifacts/extra-cli-tests.log
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick, boot and wait for iPhone Simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > /tmp/sim-devices.json
+          cat > /tmp/pick_sim.py <<'PY'
+          import json, re, sys
+          data = json.load(open("/tmp/sim-devices.json"))
+          order = ["iPhone 17 Pro", "iPhone 17 Pro Max", "iPhone 17", "iPhone 17e",
+                   "iPhone 16 Pro", "iPhone 16 Pro Max", "iPhone 16", "iPhone 16e",
+                   "iPhone 15 Pro", "iPhone 15"]
+          def runtime_ver(key):
+              m = re.search(r"iOS-([0-9\-]+)", key)
+              if not m:
+                  return (0,)
+              return tuple(int(x) for x in m.group(1).split("-") if x.isdigit())
+          cands = []
+          for rt, devs in data.get("devices", {}).items():
+              if ".iOS-" not in rt:
+                  continue
+              rtv = runtime_ver(rt)
+              for d in devs:
+                  if not d.get("isAvailable", False):
+                      continue
+                  name = d.get("name", "")
+                  if not name.startswith("iPhone"):
+                      continue
+                  pref = 0
+                  if name in order:
+                      pref = len(order) - order.index(name)
+                  cands.append((rtv, pref, name, d["udid"], rt))
+          if not cands:
+              sys.exit("no available iPhone simulator found")
+          cands.sort(key=lambda x: (x[0], x[1]), reverse=True)
+          rtv, pref, name, udid, rt = cands[0]
+          print(udid)
+          sys.stderr.write("Selected: %s | runtime=%s | udid=%s\n" % (name, rt, udid))
+          PY
+          UDID=$(python3 /tmp/pick_sim.py)
+          [ -n "$UDID" ]
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          cat > /tmp/describe_sim.py <<'PY'
+          import json, sys
+          udid = sys.argv[1]
+          data = json.load(open("/tmp/sim-devices.json"))
+          for rt, devs in data.get("devices", {}).items():
+              for d in devs:
+                  if d.get("udid") == udid:
+                      print("name:", d.get("name"))
+                      print("udid:", udid)
+                      print("runtime key:", rt)
+                      print("deviceTypeIdentifier:", d.get("deviceTypeIdentifier"))
+                      print("state:", d.get("state"))
+          PY
+          {
+            echo "== Selected simulator =="
+            echo "UDID: $UDID"
+            xcrun simctl list devices | grep -F "$UDID" || true
+            echo
+            echo "== Device detail =="
+            python3 /tmp/describe_sim.py "$UDID"
+            echo
+            echo "== Available runtimes =="
+            xcrun simctl list runtimes
+          } 2>&1 | tee sim-artifacts/simulator.log
+
+      - name: Build SavingLedger for iOS Simulator
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -o pipefail
+          xcodebuild -project SavingLedger.xcodeproj -scheme SavingLedger -destination "id=$UDID" -configuration Debug CODE_SIGNING_ALLOWED=NO -derivedDataPath build-sim build 2>&1 | tee sim-artifacts/sim-build.log
+
+      - name: Install & launch app on Simulator
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build-sim/Build/Products -maxdepth 2 -name 'SavingLedger.app' | grep -m1 'iphonesimulator' || true)
+          echo "APP_PATH=$APP_PATH"
+          [ -n "$APP_PATH" ]
+          ls -ld "$APP_PATH"
+          xcrun simctl install "$UDID" "$APP_PATH"
+          xcrun simctl launch "$UDID" com.zhaohantao.savingledger | tee sim-artifacts/launch.log
+          sleep 3
+          xcrun simctl io "$UDID" screenshot sim-artifacts/01-home-light.png
+          ls -la sim-artifacts/01-home-light.png
+
+      - name: Capture Dark Mode home screenshot
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -euo pipefail
+          xcrun simctl ui "$UDID" appearance dark
+          sleep 2
+          xcrun simctl io "$UDID" screenshot sim-artifacts/02-home-dark.png
+          ls -la sim-artifacts/02-home-dark.png
+          xcrun simctl ui "$UDID" appearance light
+          sleep 1
+
+      # 深链路由以 ContentView.swift handleDeepLink 为准：
+      #   savingledger://home
+      #   savingledger://stats?section=save | section=expense
+      #   savingledger://add?mode=save | out | expense
+      # 注：ContentView 未注册 challenge / settings 深链（会落到 default → 总览）。
+      - name: Capture deep-link screenshots (supported routes)
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -u
+          LOG=sim-artifacts/deeplink.log
+          : > "$LOG"
+          open_route() {
+            label="$1"; url="$2"; out="$3"; wait_s="${4:-2}"
+            echo "== $label : $url -> $out ==" | tee -a "$LOG"
+            if xcrun simctl openurl "$UDID" "$url" 2>&1 | tee -a "$LOG"; then
+              sleep "$wait_s"
+              xcrun simctl io "$UDID" screenshot "sim-artifacts/$out" 2>&1 | tee -a "$LOG"
+              ls -la "sim-artifacts/$out" 2>&1 | tee -a "$LOG" || true
+            else
+              echo "openurl FAILED for $url" | tee -a "$LOG"
+            fi
+          }
+          open_route "home" "savingledger://home" "03-route-home.png" 2
+          open_route "stats save" "savingledger://stats?section=save" "04-stats-save.png" 2
+          open_route "stats expense" "savingledger://stats?section=expense" "05-stats-expense.png" 2
+          open_route "add save" "savingledger://add?mode=save" "06-add-save.png" 2
+          open_route "add expense" "savingledger://add?mode=expense" "07-add-expense.png" 2
+          open_route "add out" "savingledger://add?mode=out" "08-add-out.png" 2
+          echo "Note: 'savingledger://challenge' and 'savingledger://settings' are NOT registered deep links in v2.4.7 (handleDeepLink falls back to home), so no screenshots are taken for them." | tee -a "$LOG"
+
+      - name: Runtime & crash check
+        if: always()
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          {
+            echo "== Simulator process list (launchctl list | grep savingledger) =="
+            xcrun simctl spawn "$UDID" launchctl list 2>&1 | grep -i savingledger || echo "(no savingledger entry in launchctl list)"
+            echo
+            echo "== Process check (ps) =="
+            xcrun simctl spawn "$UDID" ps aux 2>&1 | grep -i savingledger | grep -v grep || echo "(SavingLedger process not found)"
+            echo
+            echo "== Crash reports: host DiagnosticReports =="
+            find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 3 -iname 'SavingLedger*' -print 2>/dev/null || true
+            echo "== Crash reports: simulator device logs =="
+            find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs" -maxdepth 4 -iname 'SavingLedger*' -print 2>/dev/null || true
+            echo
+            echo "== Crash count =="
+            CNT=$(find "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs" -maxdepth 4 -iname 'SavingLedger*.ips' 2>/dev/null | wc -l | tr -d ' ')
+            echo "SavingLedger*.ips found: $CNT"
+            echo
+            echo "== Artifacts so far =="
+            ls -la sim-artifacts || true
+            echo
+            echo "== PNG check =="
+            for f in sim-artifacts/*.png; do
+              [ -e "$f" ] || continue
+              file "$f"
+            done
+            echo
+            echo "== CSV test log =="
+            cat sim-artifacts/csv-sanitizer-test.log 2>/dev/null || echo "(missing)"
+            echo
+            echo "== Extra CLI log =="
+            cat sim-artifacts/extra-cli-tests.log 2>/dev/null || echo "(missing)"
+          } 2>&1 | tee sim-artifacts/runtime-check.log
+
+      - name: Upload sim-test-results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-test-results
+          path: sim-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
