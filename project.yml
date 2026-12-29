@@ -14,6 +14,7 @@ targets:
     sources:
       - path: SavingLedgerApp.swift
       - path: Models.swift
+      - path: CSVSanitizer.swift
       - path: Store.swift
       - path: Theme.swift
       - path: ContentView.swift

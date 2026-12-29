@@ -1306,15 +1306,7 @@ final class Store: ObservableObject {
     }
 
     static func csvCell(_ value: String) -> String {
-        // 防 CSV 公式注入：以 = + - @ 开头的备注/分类在 Excel 里会被当公式执行
-        var v = value
-        if let first = v.first, "=+-@\t\r".contains(first) {
-            v = "'" + v
-        }
-        if v.contains(",") || v.contains("\"") || v.contains("\n") || v.contains("\r") {
-            return "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-        }
-        return v
+        CSVSanitizer.cell(value)
     }
 
     func parseImport(data: Data) -> Result<LedgerStateV2, ImportError> {
