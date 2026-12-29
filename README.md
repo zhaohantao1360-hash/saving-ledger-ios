@@ -1,6 +1,13 @@
-# 存钱小账本（iOS / iPadOS v2.3）
+# 存钱小账本（iOS / iPadOS v2.3.1）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.3.1 新增
+
+- **外观模式**：新增「跟随系统 / 白天 / 夜间」三档外观（存到 `@AppStorage` 的 `saving-ledger-theme`，默认跟随系统）；「我的」页顶部有三段选择器和轻量的太阳 / 月亮循环切换按钮。整套界面颜色改为动态语义色，白天模式为浅灰白底 + 纯白卡片 + 深石板文字，5 种目标主题色也各自适配高对比浅色版本。
+- **暂停到期自动恢复**：加载、进入前台和渲染前自动把已过期的 `paused` / `pausedUntil` 恢复为 `active`，并清理过期的 `snoozeUntil`，不再一直卡在「轻松休息中」。
+- **口径统一**：免打扰截止日改为 `>=`（与暂停一致），截止日当天仍保持免打扰。
+- **圆环无障碍**：圆环按钮的 VoiceOver 标签动态拼入当前显示的「已存 / 还差 / 预计达成」数值，并补充切换提示。
 
 ## v2.3 新增
 
@@ -53,7 +60,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.1`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -64,4 +71,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`，显示名「存钱」，版本 2.3.0 (5)。
+Bundle ID 是 `com.zhaohantao.savingledger`，显示名「存钱」，版本 2.3.1 (6)。

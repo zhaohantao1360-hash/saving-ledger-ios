@@ -13,9 +13,29 @@ struct AccentDef {
     let hiG: Double
     let hiB: Double
 
-    var color: Color { Color(red: r / 255.0, green: g / 255.0, blue: b / 255.0) }
-    var hi: Color { Color(red: hiR / 255.0, green: hiG / 255.0, blue: hiB / 255.0) }
-    func tint(_ alpha: Double) -> Color { Color(red: r / 255.0, green: g / 255.0, blue: b / 255.0, opacity: alpha) }
+    private var pair: (light: UInt32, dark: UInt32) {
+        switch key {
+        case "mint": return (0x036B4C, 0x34D399)
+        case "sky": return (0x1D4ED8, 0x60A5FA)
+        case "amber": return (0xA84B08, 0xFBBF24)
+        case "violet": return (0x6D28D9, 0xA78BFA)
+        default: return (0xA8380B, 0xFB923C)
+        }
+    }
+
+    private var hiPair: (light: UInt32, dark: UInt32) {
+        switch key {
+        case "mint": return (0x064E3B, 0x6EE7B7)
+        case "sky": return (0x1E40AF, 0x93C5FD)
+        case "amber": return (0x92400E, 0xFDE68A)
+        case "violet": return (0x5B21B6, 0xC4B5FD)
+        default: return (0x9A3412, 0xFDBA74)
+        }
+    }
+
+    var color: Color { Color(lightHex: pair.light, darkHex: pair.dark) }
+    var hi: Color { Color(lightHex: hiPair.light, darkHex: hiPair.dark) }
+    func tint(_ alpha: Double) -> Color { Color(lightHex: pair.light, darkHex: pair.dark, opacity: alpha) }
 }
 
 enum GoalMeta {
@@ -112,7 +132,7 @@ enum RhythmEngine {
     }
 
     static func isSnoozedNow(_ g: Goal) -> Bool {
-        if let su = g.snoozeUntil, su > DayDate.todayStr() { return true }
+        if let su = g.snoozeUntil, su >= DayDate.todayStr() { return true }
         return false
     }
 
@@ -535,11 +555,27 @@ struct GoalRingView: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.55), value: pulse)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("点击切换圆环显示：已存、还差、预计达成")
+        .accessibilityLabel("点击切换圆环显示：已存、还差、预计达成。当前：" + accessibilityCurrentText)
+        .accessibilityHint("双击切换圆环显示")
         .onChange(of: saved) { _ in
             pulse = true
             Haptics.impact(.light)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { pulse = false }
+        }
+    }
+
+    private var accessibilityCurrentText: String {
+        switch mode {
+        case .saved:
+            var text = "已存 " + Money.s(saved)
+            if goal.target > 0 {
+                text += "，目标 " + Money.s(goal.target) + "，完成 \(Int((pct * 100).rounded()))%"
+            }
+            return text
+        case .left:
+            return "还差 " + Money.s(max(0, goal.target - saved))
+        case .eta:
+            return "预计达成 " + etaText
         }
     }
 
@@ -551,7 +587,7 @@ struct GoalRingView: View {
             let cy = size / 2
             ZStack {
                 Circle()
-                    .stroke(Color.white.opacity(0.08), lineWidth: 9)
+                    .stroke(Theme.ringTrack, lineWidth: 9)
                 Circle()
                     .trim(from: 0, to: CGFloat(max(pct, 0.0001)))
                     .stroke(accent.color, style: StrokeStyle(lineWidth: 9, lineCap: .round))
@@ -576,7 +612,7 @@ struct GoalRingView: View {
         let y = cy + r * CGFloat(sin(angle))
         let done = pct * 100 >= Double(m) - 0.0000001
         return Circle()
-            .fill(done ? accent.color : Color.white.opacity(0.24))
+            .fill(done ? accent.color : Theme.ringTick)
             .frame(width: 4.6, height: 4.6)
             .position(x: x, y: y)
     }
@@ -672,14 +708,14 @@ struct RhythmPillView: View {
 
     private var fg: Color {
         if kind == "ok" { return accent.color }
-        if kind == "rest" { return Color(red: 147 / 255.0, green: 197 / 255.0, blue: 253 / 255.0) }
-        return Color(red: 252 / 255.0, green: 211 / 255.0, blue: 77 / 255.0)
+        if kind == "rest" { return Theme.needText }
+        return Theme.goldText
     }
 
     private var bg: Color {
         if kind == "ok" { return accent.tint(0.12) }
-        if kind == "rest" { return Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.12) }
-        return Color(red: 251 / 255.0, green: 191 / 255.0, blue: 36 / 255.0, opacity: 0.09)
+        if kind == "rest" { return Theme.need.opacity(0.12) }
+        return Theme.gold.opacity(0.09)
     }
 
     var body: some View {
@@ -708,7 +744,7 @@ struct RecoveryCardView: View {
             HStack {
                 Text("🌤 接上节奏")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color(red: 147 / 255.0, green: 197 / 255.0, blue: 253 / 255.0))
+                    .foregroundStyle(Theme.needText)
                 Spacer()
                 Button {
                     Haptics.impact(.light)
@@ -717,7 +753,7 @@ struct RecoveryCardView: View {
                     Text("✕")
                         .font(.caption2.weight(.bold))
                         .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .foregroundStyle(Theme.subtext)
                 }
                 .buttonStyle(.plain)
@@ -739,8 +775,8 @@ struct RecoveryCardView: View {
                         .font(.caption.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(Color(red: 147 / 255.0, green: 197 / 255.0, blue: 253 / 255.0))
+                        .background(Theme.need.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(Theme.needText)
                 }
                 .buttonStyle(.plain)
                 Button {
@@ -751,7 +787,7 @@ struct RecoveryCardView: View {
                         .font(.caption.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .foregroundStyle(Theme.text)
                 }
                 .buttonStyle(.plain)
@@ -762,7 +798,7 @@ struct RecoveryCardView: View {
                         .font(.caption.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .foregroundStyle(Theme.text)
                 }
                 .buttonStyle(.plain)
@@ -770,12 +806,12 @@ struct RecoveryCardView: View {
         }
         .card()
         .background(
-            LinearGradient(colors: [Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
+            LinearGradient(colors: [Theme.need.opacity(0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
             in: RoundedRectangle(cornerRadius: 22, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.28), lineWidth: 1)
+                .stroke(Theme.need.opacity(0.28), lineWidth: 1)
         )
         .sheet(isPresented: $showAdjust) {
             AdjustPlanSheet(goalId: goal.id, initialMode: "rhythm")
@@ -795,7 +831,7 @@ struct WeeklyReviewCardView: View {
             HStack {
                 Text("🗓 本周回顾")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(Color(red: 196 / 255.0, green: 181 / 255.0, blue: 253 / 255.0))
+                    .foregroundStyle(Theme.violetText)
                 Spacer()
                 if !inModal && !store.weeklyAnswered {
                     Button {
@@ -805,7 +841,7 @@ struct WeeklyReviewCardView: View {
                         Text("✕")
                             .font(.caption2.weight(.bold))
                             .frame(width: 28, height: 28)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             .foregroundStyle(Theme.subtext)
                     }
                     .buttonStyle(.plain)
@@ -821,12 +857,12 @@ struct WeeklyReviewCardView: View {
         }
         .card()
         .background(
-            LinearGradient(colors: [Color(red: 167 / 255.0, green: 139 / 255.0, blue: 250 / 255.0, opacity: 0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
+            LinearGradient(colors: [Theme.violet.opacity(0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
             in: RoundedRectangle(cornerRadius: 22, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color(red: 167 / 255.0, green: 139 / 255.0, blue: 250 / 255.0, opacity: 0.28), lineWidth: 1)
+                .stroke(Theme.violet.opacity(0.28), lineWidth: 1)
         )
     }
 
@@ -845,7 +881,7 @@ struct WeeklyReviewCardView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(Money.s(store.weeklyDigest.expAmt))
@@ -860,7 +896,7 @@ struct WeeklyReviewCardView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
     }
 
@@ -887,7 +923,7 @@ struct WeeklyReviewCardView: View {
                 .minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
                 .foregroundStyle(Theme.text)
         }
@@ -960,7 +996,7 @@ struct WeeklyAdviceView: View {
                 .minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .background(primary ? Theme.mint.opacity(0.22) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(primary ? Theme.mint.opacity(0.22) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .foregroundStyle(primary ? Theme.mint : Theme.text)
         }
         .buttonStyle(.plain)
@@ -993,7 +1029,7 @@ struct WeeklyReviewSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 }
 
@@ -1070,7 +1106,7 @@ struct AdjustPlanSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 
     private var modeSegment: some View {
@@ -1079,7 +1115,7 @@ struct AdjustPlanSheet: View {
             segmentButton("调节奏金额", key: "rhythm")
         }
         .padding(3)
-        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func segmentButton(_ title: String, key: String) -> some View {
@@ -1148,7 +1184,7 @@ struct AdjustPlanSheet: View {
         }
         .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
     }
 }
@@ -1179,7 +1215,7 @@ struct CompleteExitsSheet: View {
                                 .multilineTextAlignment(.center)
                         }
                         .padding(.top, 8)
-                        exitButton(icon: "🛟", title: "留作备用金", subtitle: "转成守护态，不设进度压力，随时取用", tint: Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0)) {
+                        exitButton(icon: "🛟", title: "留作备用金", subtitle: "转成守护态，不设进度压力，随时取用", tint: Theme.need) {
                             store.completeEmergency(g.id)
                         }
                         exitButton(icon: "🌱", title: "接力新目标", subtitle: overflow > 0 ? "多存的 " + Money.s(overflow) + " 直接结转进新目标" : "把这份劲头接到下一个目标", tint: Theme.mint) {
@@ -1208,7 +1244,7 @@ struct CompleteExitsSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 
     private func exitButton(icon: String, title: String, subtitle: String, tint: Color, action: @escaping () -> Void) -> some View {

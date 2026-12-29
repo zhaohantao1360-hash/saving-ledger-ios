@@ -76,9 +76,30 @@ final class Store: ObservableObject {
         state = st
         draft = RecordDraft(goalId: st.activeGoalId)
         if needsSave { persist() }
+        endExpiredPauses()
     }
 
     // MARK: - Persistence
+
+    /// v2.3.1: 暂停到期后自动回到 active；过期的免打扰截止日顺手清掉。
+    /// 在加载、进入前台和渲染前调用，避免目标一直卡在「轻松休息中」。
+    func endExpiredPauses() {
+        let today = DayDate.todayStr()
+        var s = state
+        var changed = false
+        for i in s.goals.indices {
+            if s.goals[i].status == "paused", let until = s.goals[i].pausedUntil, until < today {
+                s.goals[i].status = "active"
+                s.goals[i].pausedUntil = nil
+                changed = true
+            }
+            if let snooze = s.goals[i].snoozeUntil, snooze < today {
+                s.goals[i].snoozeUntil = nil
+                changed = true
+            }
+        }
+        if changed { state = s }
+    }
 
     private func persist() {
         if let data = try? JSONEncoder().encode(state) {
@@ -1142,8 +1163,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.2.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3.1"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "6"
         return "v\(short) (\(build))"
     }
 }

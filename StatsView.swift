@@ -137,7 +137,7 @@ struct StatsView: View {
             statsSubTabButton("💸 花钱", "expense")
         }
         .padding(4)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Theme.stroke, lineWidth: 1)
@@ -329,7 +329,7 @@ struct MonthlyBarChartView: View {
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.10))
+                AxisGridLine().foregroundStyle(Theme.chartGrid)
                 AxisValueLabel {
                     if let v = value.as(Double.self) {
                         Text(Money.shortNum(v)).font(.caption2).foregroundStyle(Theme.subtext)
@@ -402,7 +402,7 @@ struct CumulativeChartView: View {
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.10))
+                AxisGridLine().foregroundStyle(Theme.chartGrid)
                 AxisValueLabel {
                     if let v = value.as(Double.self) {
                         Text(Money.shortNum(v)).font(.caption2).foregroundStyle(Theme.subtext)
@@ -428,8 +428,8 @@ struct CategoryBreakdownView: View {
 
     private let colors: [Color] = [
         Theme.mint, Theme.gold, Theme.sky,
-        Color(hex: 0xffb56b), Color(hex: 0xc9a7ff),
-        Color(hex: 0xa8e0b0), Color(hex: 0xff9f9f)
+        Theme.chartPeach, Theme.chartLavender,
+        Theme.chartSage, Theme.chartRose
     ]
 
     var body: some View {

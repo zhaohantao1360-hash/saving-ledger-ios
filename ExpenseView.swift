@@ -194,7 +194,7 @@ struct VoiceRecordView: View {
                                     .font(.subheadline.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                                             .stroke(Theme.stroke, lineWidth: 1)
@@ -239,7 +239,7 @@ struct VoiceRecordView: View {
                         HStack(spacing: 8) {
                             TextField("例如：喝奶茶花了35", text: $text)
                                 .padding(10)
-                                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .foregroundStyle(Theme.text)
                             Button {
                                 parseText()
@@ -249,7 +249,7 @@ struct VoiceRecordView: View {
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 10)
                                     .background(Theme.mint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .foregroundStyle(Color.black)
+                                    .foregroundStyle(Theme.onAccent)
                             }
                             .buttonStyle(.plain)
                         }
@@ -280,7 +280,7 @@ struct VoiceRecordView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
         .onDisappear { recorder.stop() }
     }
 
@@ -383,7 +383,7 @@ struct ExpenseStatsView: View {
                 modeButton("按月", on: mode == "month") { mode = "month" }
             }
             .padding(4)
-            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(Theme.stroke, lineWidth: 1)
@@ -415,7 +415,7 @@ struct ExpenseStatsView: View {
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(on ? Theme.coral.opacity(0.16) : Color.white.opacity(0.05), in: Capsule())
+                .background(on ? Theme.coral.opacity(0.16) : Theme.controlFill, in: Capsule())
                 .overlay(
                     Capsule().stroke(on ? Theme.coral.opacity(0.6) : Theme.stroke, lineWidth: 1)
                 )
@@ -514,7 +514,7 @@ struct ExpenseStatsView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 ProgressBar(progress: min(1, max(0, pct / 100)), height: 8,
-                            colors: over ? [Color(hex: 0xff6b6b), Theme.want] : [Theme.coral2, Theme.coral])
+                            colors: over ? [Theme.danger, Theme.want] : [Theme.coral2, Theme.coral])
                 Text((over ? "已超支 " : "剩余 ") + Money.s(over ? monthSpent - budget : budget - monthSpent) + " · 已用 " + pctText(pct))
                     .font(.caption2)
                     .foregroundStyle(over ? Theme.want : Theme.subtext)
@@ -637,7 +637,7 @@ struct ExpenseStatsView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(Theme.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .foregroundStyle(Color(hex: 0x2a1204))
+                            .foregroundStyle(Theme.onCoralAccent)
                     }
                     .buttonStyle(.plain)
                 }
@@ -738,7 +738,7 @@ struct ExpenseStatsView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 11)
                                 .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .foregroundStyle(Color.black)
+                                .foregroundStyle(Theme.onAccent)
                         }
                         .buttonStyle(.plain)
                     }
@@ -1009,10 +1009,10 @@ struct ExpenseStatsView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
-        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(Theme.controlFill, lineWidth: 1)
         )
     }
 }
@@ -1052,7 +1052,7 @@ struct ExpenseBarChartView: View {
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(Color.white.opacity(0.10))
+                AxisGridLine().foregroundStyle(Theme.chartGrid)
                 AxisValueLabel {
                     if let v = value.as(Double.self) {
                         Text(Money.shortNum(v)).font(.caption2).foregroundStyle(Theme.subtext)
@@ -1073,8 +1073,8 @@ struct ExpenseCategoryView: View {
 
     private let colors: [Color] = [
         Theme.coral, Theme.gold, Theme.sky,
-        Color(hex: 0xff8f8f), Color(hex: 0xc9a7ff),
-        Color(hex: 0xa8e0b0), Color(hex: 0xffb56b)
+        Theme.chartRose, Theme.chartLavender,
+        Theme.chartSage, Theme.chartPeach
     ]
 
     var body: some View {
@@ -1257,7 +1257,7 @@ struct ExpenseEditorView: View {
                 Text("删除后 5 秒内可以在底部点「撤回」恢复。")
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 
     private func load() {
@@ -1328,7 +1328,7 @@ struct BudgetEditorView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 
     private func save() {

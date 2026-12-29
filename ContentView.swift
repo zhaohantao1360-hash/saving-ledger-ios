@@ -48,6 +48,7 @@ struct ContentView: View {
     @StateObject private var store = Store()
     @StateObject private var router = AppRouter()
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isRegular: Bool { hSize == .regular }
 
@@ -67,7 +68,11 @@ struct ContentView: View {
         .environmentObject(store)
         .environmentObject(router)
         .tint(Theme.mint)
-        .preferredColorScheme(.dark)
+        .appTheme()
+        .onAppear { store.endExpiredPauses() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { store.endExpiredPauses() }
+        }
         .sheet(item: $store.completingGoal) { target in
             CompleteExitsSheet(goalId: target.id)
                 .environmentObject(store)
@@ -149,7 +154,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2.2 · iPhone + iPad 通用")
+                Text("v2.3.1 · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }

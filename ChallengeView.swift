@@ -108,7 +108,7 @@ struct ChallengeView: View {
             }
         }
         .padding(4)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.stroke, lineWidth: 1)
@@ -237,12 +237,12 @@ struct ChallengeView: View {
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .foregroundStyle(Theme.text)
                     .buttonStyle(.plain)
             }
             .padding(10)
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             if let p = store.todayPick, !store.isDayDone(p) {
                 Button {
@@ -254,7 +254,7 @@ struct ChallengeView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                         .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(Theme.onAccent)
                 }
                 .buttonStyle(.plain)
             }
@@ -267,7 +267,7 @@ struct ChallengeView: View {
                     .focused($rangeFocus, equals: .lo)
                     .frame(width: 56)
                     .padding(.vertical, 7)
-                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .foregroundStyle(Theme.text)
                 Text("–").foregroundStyle(Theme.subtext)
                 TextField("365", text: $hiText)
@@ -276,14 +276,14 @@ struct ChallengeView: View {
                     .focused($rangeFocus, equals: .hi)
                     .frame(width: 56)
                     .padding(.vertical, 7)
-                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .foregroundStyle(Theme.text)
                 Spacer(minLength: 4)
                 Button("应用") { applyRange() }
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .foregroundStyle(Theme.text)
                     .buttonStyle(.plain)
             }
@@ -349,7 +349,7 @@ struct ChallengeView: View {
         }
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: Methods + daily tip
@@ -398,7 +398,7 @@ struct WeekCellView: View {
             .minimumScaleFactor(0.6)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
-            .background(done ? Theme.gold.opacity(0.24) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(done ? Theme.gold.opacity(0.24) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .stroke(done ? Theme.gold : Theme.stroke, lineWidth: 1)
@@ -434,7 +434,7 @@ struct DayCellView: View {
             .minimumScaleFactor(0.5)
             .frame(maxWidth: .infinity)
             .frame(height: 22)
-            .background(done ? Theme.mint.opacity(0.26) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(done ? Theme.mint.opacity(0.26) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .stroke(borderColor, lineWidth: picked && !done ? 1.4 : 0.8)

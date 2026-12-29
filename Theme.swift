@@ -1,36 +1,138 @@
 import SwiftUI
+import UIKit
 
-// MARK: - Theme (calm deep-emerald / mint dark palette from saving-ledger-web)
+// MARK: - App appearance mode (v2.3.1)
+
+enum AppThemeMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "白天"
+        case .dark: return "夜间"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max.fill"
+        case .dark: return "moon.fill"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+// MARK: - Theme (semantic light / dark palette)
 
 enum Theme {
-    static let bgTop = Color(hex: 0x0B0F14)
-    static let bgBottom = Color(hex: 0x0F141B)
-    static let surface = Color(hex: 0x131A22)
-    static let surface2 = Color(hex: 0x1A232E)
-    static let cardFill = Color(hex: 0x131A22)
-    static let cardStroke = Color.white.opacity(0.07)
-    static let mint = Color(hex: 0x34D399)
-    static let mintHi = Color(hex: 0x6EE7B7)
-    static let green = Color(hex: 0x10B981)
-    static let gold = Color(hex: 0xFBBF24)
-    static let goldDeep = Color(hex: 0xD97706)
-    static let out = Color(hex: 0xFB923C)
-    static let sky = Color(hex: 0x60A5FA)
-    static let coral = Color(hex: 0xFB923C)
-    static let coral2 = Color(hex: 0xF97316)
-    static let need = Color(hex: 0x60A5FA)
-    static let flex = Color(hex: 0xFBBF24)
-    static let want = Color(hex: 0xFB7185)
-    static let text = Color(hex: 0xF8FAFC)
-    static let subtext = Color(hex: 0x94A3B8)
-    static let subtext2 = Color(hex: 0x64748B)
-    static let barTrack = Color.white.opacity(0.07)
-    static let stroke = Color.white.opacity(0.07)
+    private static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(UIColor { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light, alpha: 1)
+        })
+    }
+
+    private static func dyn(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat, darkAlpha: CGFloat) -> Color {
+        Color(UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            return UIColor(hex: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
+        })
+    }
+
+    // Backgrounds & surfaces
+    static let bgTop = dyn(0xF4F6F9, 0x0B0F14)
+    static let bgBottom = dyn(0xF5F7FA, 0x0F141B)
+    static let surface = dyn(0xFFFFFF, 0x131A22)
+    static let surface2 = dyn(0xEEF2F7, 0x1A232E)
+    static let cardFill = dyn(0xFFFFFF, 0x131A22)
+    static let cardStroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.07)
+    static let stroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.07)
+    static let barTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.07)
+    static let ringTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.08)
+    static let ringTick = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.22, darkAlpha: 0.24)
+    static let chartGrid = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.10)
+    static let shadowColor = dyn(0x0F172A, 0x000000, lightAlpha: 0.12, darkAlpha: 0.28)
+
+    // Controls & translucent fills
+    static let controlFill = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.06)
+    static let controlFillSoft = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.035, darkAlpha: 0.035)
+    static let controlFillStrong = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.10)
+    static let insetFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.045, darkAlpha: 0.20)
+    static let inputFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
+    static let selectionRing = dyn(0x0F172A, 0xFFFFFF)
+    static let toastBg = dyn(0xFFFFFF, 0x0A1C15, lightAlpha: 0.98, darkAlpha: 0.96)
+
+    // Accents
+    static let mint = dyn(0x036B4C, 0x34D399)
+    static let mintHi = dyn(0x065F46, 0x6EE7B7)
+    static let green = dyn(0x047857, 0x10B981)
+    static let gold = dyn(0xA84B08, 0xFBBF24)
+    static let goldDeep = dyn(0x92400E, 0xD97706)
+    static let out = dyn(0xA8380B, 0xFB923C)
+    static let sky = dyn(0x1D4ED8, 0x60A5FA)
+    static let violet = dyn(0x6D28D9, 0xA78BFA)
+    static let violetText = dyn(0x6D28D9, 0xC4B5FD)
+    static let coral = dyn(0xA8380B, 0xFB923C)
+    static let coral2 = dyn(0x9A3412, 0xF97316)
+    static let need = dyn(0x1D4ED8, 0x60A5FA)
+    static let needText = dyn(0x1D4ED8, 0x93C5FD)
+    static let flex = dyn(0xA84B08, 0xFBBF24)
+    static let want = dyn(0xBE123C, 0xFB7185)
+    static let goldText = dyn(0xA84B08, 0xFCD34D)
+    static let danger = dyn(0xBE123C, 0xF87171)
+    static let chartPeach = dyn(0xB45309, 0xFFB56B)
+    static let chartLavender = dyn(0x7C3AED, 0xC9A7FF)
+    static let chartSage = dyn(0x15803D, 0xA8E0B0)
+    static let chartRose = dyn(0xBE123C, 0xFF9F9F)
+
+    // Text
+    static let text = dyn(0x0F172A, 0xF8FAFC)
+    static let subtext = dyn(0x475569, 0x94A3B8)
+    static let subtext2 = dyn(0x5B6B82, 0x64748B)
+    static let onAccent = Color(hex: 0x062018)
+    static let onCoralAccent = Color(hex: 0x2A1204)
 
     static func necessityColor(_ key: String) -> Color {
         if key == "need" { return need }
         if key == "flex" { return flex }
         return want
+    }
+}
+
+struct AppThemeModifier: ViewModifier {
+    @AppStorage("saving-ledger-theme") private var themeSetting = "system"
+
+    private var mode: AppThemeMode {
+        AppThemeMode(rawValue: themeSetting) ?? .system
+    }
+
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(mode.colorScheme)
+    }
+}
+
+extension View {
+    func appTheme() -> some View {
+        modifier(AppThemeModifier())
+    }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        let r = CGFloat((hex >> 16) & 0xff) / 255.0
+        let g = CGFloat((hex >> 8) & 0xff) / 255.0
+        let b = CGFloat(hex & 0xff) / 255.0
+        self.init(red: r, green: g, blue: b, alpha: alpha)
     }
 }
 
@@ -40,6 +142,12 @@ extension Color {
         let g = Double((hex >> 8) & 0xff) / 255.0
         let b = Double(hex & 0xff) / 255.0
         self.init(.sRGB, red: r, green: g, blue: b, opacity: opacity)
+    }
+
+    init(lightHex: UInt32, darkHex: UInt32, opacity: Double = 1) {
+        self.init(UIColor { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? darkHex : lightHex, alpha: CGFloat(opacity))
+        })
     }
 }
 
@@ -66,7 +174,7 @@ struct CardModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(Theme.stroke, lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.28), radius: 18, x: 0, y: 10)
+            .shadow(color: Theme.shadowColor, radius: 18, x: 0, y: 10)
     }
 }
 
@@ -119,7 +227,7 @@ struct ChipButton: View {
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(isOn ? tint.opacity(0.22) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(isOn ? tint.opacity(0.22) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(isOn ? tint.opacity(0.8) : Theme.stroke, lineWidth: 1)
@@ -231,12 +339,12 @@ struct ToastHost: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Color(hex: 0x0a1c15).opacity(0.96), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Theme.toastBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(Theme.stroke, lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.35), radius: 14, x: 0, y: 6)
+                .shadow(color: Theme.shadowColor, radius: 14, x: 0, y: 6)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 22)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -278,9 +386,9 @@ struct CelebrationOverlay: View {
     let name: String
     @State private var animate = false
 
-    private let palette: [Color] = [
-        Theme.mint, Theme.green, Theme.gold, Color(hex: 0xffb56b), Theme.sky, Color(hex: 0xeaf6f0)
-    ]
+    private var palette: [Color] {
+        [Theme.mint, Theme.green, Theme.gold, Theme.coral, Theme.sky, Theme.violet]
+    }
 
     private var pieces: [ConfettiPiece] {
         var out: [ConfettiPiece] = []
@@ -328,7 +436,7 @@ struct CelebrationOverlay: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 22)
                     .padding(.vertical, 14)
-                    .background(Color(hex: 0x0a1c15).opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Theme.toastBg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(Theme.gold.opacity(0.5), lineWidth: 1.5)

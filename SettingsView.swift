@@ -27,6 +27,7 @@ enum ClearStep {
 struct SettingsView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.horizontalSizeClass) private var hSize
+    @AppStorage("saving-ledger-theme") private var themeSetting = "system"
 
     @State private var quickTexts: [String] = []
     @FocusState private var focusIdx: Int?
@@ -64,6 +65,7 @@ struct SettingsView: View {
                 if isRegular {
                     HStack(alignment: .top, spacing: 18) {
                         VStack(spacing: 14) {
+                            themeCard
                             weeklyReviewCard
                             quickCard
                             goalCard
@@ -79,6 +81,7 @@ struct SettingsView: View {
                     }
                 } else {
                     VStack(spacing: 14) {
+                        themeCard
                         weeklyReviewCard
                         quickCard
                         goalCard
@@ -147,6 +150,55 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Appearance (v2.3.1)
+
+    private var themeMode: AppThemeMode {
+        AppThemeMode(rawValue: themeSetting) ?? .system
+    }
+
+    private func cycleTheme() {
+        let modes = AppThemeMode.allCases
+        let idx = modes.firstIndex(of: themeMode) ?? 0
+        themeSetting = modes[(idx + 1) % modes.count].rawValue
+    }
+
+    private var themeCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("外观")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Button {
+                    cycleTheme()
+                } label: {
+                    Label(themeMode.label, systemImage: themeMode.icon)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.controlFill, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+                        .foregroundStyle(Theme.mint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("切换外观，当前" + themeMode.label)
+                .accessibilityHint("点按循环切换跟随系统、白天、夜间")
+            }
+            Text("跟随系统会使用 iPhone / iPad 的白天或夜间设置，也可以在这里固定为白天或夜间。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+                .fixedSize(horizontal: false, vertical: true)
+            Picker("外观模式", selection: $themeSetting) {
+                ForEach(AppThemeMode.allCases) { mode in
+                    Text(mode.label).tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("外观模式")
+        }
+        .card()
+    }
+
     // MARK: Quick presets
 
     private func loadQuick() {
@@ -189,7 +241,7 @@ struct SettingsView: View {
                         .focused($focusIdx, equals: i)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .foregroundStyle(Theme.text)
                     if quickTexts.count > 1 {
                         Button {
@@ -221,7 +273,7 @@ struct SettingsView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(Theme.stroke, lineWidth: 1)
@@ -265,7 +317,7 @@ struct SettingsView: View {
                 } label: {
                     Text("打开本周回顾 ›")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color(red: 196 / 255.0, green: 181 / 255.0, blue: 253 / 255.0))
+                        .foregroundStyle(Theme.violetText)
                 }
                 .buttonStyle(.plain)
             }
@@ -321,7 +373,7 @@ struct SettingsView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(Theme.stroke, lineWidth: 1)
@@ -436,7 +488,7 @@ struct SettingsView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Theme.stroke, lineWidth: 1)
@@ -600,7 +652,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             kvRow("版本", "存钱小账本 " + store.appVersionText)
             kvRow("设备", "iPhone + iPad 通用 · iOS 16.0+")
-            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.2 新增：日常支出记账（存入/取出/花钱）、语音记账与一句话自然语言解析（本地规则）、每周每月花钱统计、哪笔钱可以花可以省分析、每月支出预算。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
+            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.3.1 新增：跟随系统 / 白天 / 夜间外观模式；暂停到期自动恢复；免打扰截止日口径统一；圆环读屏标签补全当前数值。之前 v2.2 已支持日常支出记账、语音记账与本地自然语言解析、每周每月花钱统计、可花可省分析和每月支出预算。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
                 .font(.caption)
                 .foregroundStyle(Theme.subtext)
                 .fixedSize(horizontal: false, vertical: true)
@@ -645,7 +697,7 @@ struct GoalRowView: View {
                                 .font(.caption2)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color.white.opacity(0.1), in: Capsule())
+                                .background(Theme.controlFillStrong, in: Capsule())
                                 .foregroundStyle(Theme.subtext)
                         }
                         if goal.role == "emergency" {
@@ -653,23 +705,23 @@ struct GoalRowView: View {
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.18), in: Capsule())
-                                .foregroundStyle(Color(red: 147 / 255.0, green: 197 / 255.0, blue: 253 / 255.0))
+                                .background(Theme.need.opacity(0.18), in: Capsule())
+                                .foregroundStyle(Theme.needText)
                         }
                         if goal.status == "completed" {
                             Text("已完成")
                                 .font(.caption2)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color.white.opacity(0.1), in: Capsule())
+                                .background(Theme.controlFillStrong, in: Capsule())
                                 .foregroundStyle(Theme.subtext)
                         } else if RhythmEngine.isPausedNow(goal) {
                             Text("休息中")
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0, opacity: 0.18), in: Capsule())
-                                .foregroundStyle(Color(red: 147 / 255.0, green: 197 / 255.0, blue: 253 / 255.0))
+                                .background(Theme.need.opacity(0.18), in: Capsule())
+                                .foregroundStyle(Theme.needText)
                         }
                     }
                     Text(Money.s(saved) + " / " + Money.s(goal.target))
@@ -700,7 +752,7 @@ struct GoalRowView: View {
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(Theme.stroke, lineWidth: 1)
@@ -766,7 +818,7 @@ struct ImportConfirmView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .foregroundStyle(Theme.text)
                         }
                         .buttonStyle(.plain)
@@ -780,7 +832,7 @@ struct ImportConfirmView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
                                 .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .foregroundStyle(Color.black)
+                                .foregroundStyle(Theme.onAccent)
                         }
                         .buttonStyle(.plain)
                     }
@@ -799,7 +851,7 @@ struct ImportConfirmView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 
     private func kv(_ k: String, _ v: String) -> some View {

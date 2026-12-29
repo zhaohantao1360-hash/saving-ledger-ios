@@ -50,7 +50,7 @@ struct DuePlansCard: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                                     .background(Theme.mint, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                                    .foregroundStyle(Color.black)
+                                    .foregroundStyle(Theme.onAccent)
                             }
                             .buttonStyle(.plain)
                             Button {
@@ -60,7 +60,7 @@ struct DuePlansCard: View {
                                     .font(.footnote.weight(.semibold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
-                                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                    .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                                             .stroke(Theme.stroke, lineWidth: 1)
@@ -71,7 +71,7 @@ struct DuePlansCard: View {
                         }
                     }
                     .padding(12)
-                    .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
@@ -274,7 +274,7 @@ struct PlansSectionView: View {
         }
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -345,7 +345,7 @@ struct PlanRowView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
                             .background(Theme.mint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(Theme.onAccent)
                     }
                     .buttonStyle(.plain)
                     Button(action: onSkip) {
@@ -353,7 +353,7 @@ struct PlanRowView: View {
                             .font(.footnote.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
@@ -372,7 +372,7 @@ struct PlanRowView: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(due ? Theme.gold.opacity(0.36) : Theme.stroke, lineWidth: 1)
@@ -386,7 +386,7 @@ struct PlanRowView: View {
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(Theme.stroke, lineWidth: 1)
@@ -500,7 +500,7 @@ struct PlanEditorView: View {
             }
             .onAppear(perform: load)
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 
     private func load() {

@@ -78,7 +78,7 @@ struct CooldownSectionView: View {
             TextField("想买的东西（例如：新耳机）", text: $title)
                 .focused($focus, equals: .title)
                 .padding(10)
-                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .foregroundStyle(Theme.text)
                 .onChange(of: title) { newValue in
                     if newValue.count > 20 {
@@ -94,7 +94,7 @@ struct CooldownSectionView: View {
                     .keyboardType(.decimalPad)
                     .focused($focus, equals: .amount)
                     .padding(10)
-                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .foregroundStyle(Theme.text)
             }
 
@@ -132,7 +132,7 @@ struct CooldownSectionView: View {
                             .lineLimit(1)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                 }
             }
@@ -152,7 +152,7 @@ struct CooldownSectionView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(Theme.onAccent)
             }
             .buttonStyle(.plain)
         }
@@ -169,7 +169,7 @@ struct CooldownSectionView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .background(on ? Theme.mint.opacity(0.2) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(on ? Theme.mint.opacity(0.2) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(on ? Theme.mint.opacity(0.7) : Theme.stroke, lineWidth: 1)
@@ -271,7 +271,7 @@ struct CooldownActiveCard: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .background(Theme.mint, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(Theme.onAccent)
                     }
                     .buttonStyle(.plain)
                     Button {
@@ -282,7 +282,7 @@ struct CooldownActiveCard: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .stroke(Theme.stroke, lineWidth: 1)
@@ -297,7 +297,7 @@ struct CooldownActiveCard: View {
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Theme.subtext)
                             .frame(width: 34, height: 34)
-                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .stroke(Theme.stroke, lineWidth: 1)
@@ -307,7 +307,7 @@ struct CooldownActiveCard: View {
                 }
             }
             .padding(12)
-            .background(Color.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(expired ? Theme.gold.opacity(0.4) : Theme.stroke, lineWidth: 1)
@@ -375,7 +375,7 @@ struct CooldownResolvedRow: View {
             }
         }
         .padding(11)
-        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .opacity(0.85)
     }
 }

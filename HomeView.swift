@@ -162,7 +162,7 @@ struct HomeView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background((store.currentGoal?.id == g.id ? Theme.mint.opacity(0.20) : Color.white.opacity(0.06)), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background((store.currentGoal?.id == g.id ? Theme.mint.opacity(0.20) : Theme.controlFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(store.currentGoal?.id == g.id ? Theme.mint.opacity(0.75) : Theme.stroke, lineWidth: 1)
@@ -178,7 +178,7 @@ struct HomeView: View {
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(Theme.stroke, lineWidth: 1)
@@ -215,7 +215,7 @@ struct HomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                         .background(Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(Theme.onAccent)
                 }
                 .buttonStyle(.plain)
             }
@@ -326,7 +326,7 @@ struct GoalCardView: View {
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .foregroundStyle(Theme.text)
                     .buttonStyle(.plain)
             }
@@ -377,7 +377,7 @@ struct GoalCardView: View {
         }
         .padding(.vertical, 9)
         .padding(.horizontal, 2)
-        .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var metricDivider: some View {
@@ -436,7 +436,7 @@ struct GoalCardView: View {
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
                 .foregroundStyle(tint)
         }
@@ -511,11 +511,11 @@ struct MilestoneRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .frame(width: 24, height: 24)
-                .background(done ? Theme.mint : (isNext ? Theme.gold.opacity(0.16) : Color.black.opacity(0.2)), in: Circle())
+                .background(done ? Theme.mint : (isNext ? Theme.gold.opacity(0.16) : Theme.insetFill), in: Circle())
                 .overlay(
                     Circle().stroke(done ? Color.clear : (isNext ? Theme.gold.opacity(0.7) : Theme.stroke), lineWidth: 1)
                 )
-                .foregroundStyle(done ? Color.black : (isNext ? Theme.gold : Theme.subtext))
+                .foregroundStyle(done ? Theme.onAccent : (isNext ? Theme.gold : Theme.subtext))
             Text("\(m)%")
                 .font(.system(size: 9.5, weight: (done || isNext) ? .semibold : .regular))
                 .foregroundStyle(done ? Theme.mint : (isNext ? Theme.gold : Theme.subtext.opacity(0.8)))
@@ -607,7 +607,7 @@ struct RecordFormCard: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
                         .background(Theme.coral, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .foregroundStyle(Color(hex: 0x2a1204))
+                        .foregroundStyle(Theme.onCoralAccent)
                 }
                 .buttonStyle(.plain)
                 Button {
@@ -617,7 +617,7 @@ struct RecordFormCard: View {
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .stroke(Theme.stroke, lineWidth: 1)
@@ -651,7 +651,7 @@ struct RecordFormCard: View {
             }
         }
         .padding(3)
-        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func segmentButton(title: String, active: Bool, tint: Color, action: @escaping () -> Void) -> some View {
@@ -709,7 +709,7 @@ struct RecordFormCard: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var planGoal: Goal? {
@@ -775,7 +775,7 @@ struct RecordFormCard: View {
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .background(on ? tint.opacity(0.2) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(on ? tint.opacity(0.2) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(on ? tint.opacity(0.7) : Color.clear, lineWidth: 1)
@@ -808,7 +808,7 @@ struct RecordFormCard: View {
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         }
     }
@@ -825,12 +825,12 @@ struct RecordFormCard: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             TextField("备注（可不填，如：少喝一杯奶茶）", text: $store.draft.note)
                 .focused($focused, equals: .note)
                 .padding(12)
-                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(Theme.text)
                 .onChange(of: store.draft.note) { newValue in
                     if newValue.count > 30 {
@@ -858,7 +858,7 @@ struct RecordFormCard: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(store.recordMode == "out" ? Theme.out : Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Theme.onAccent)
         }
         .buttonStyle(.plain)
     }
@@ -881,7 +881,7 @@ struct RecordFormCard: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
             ForEach(LedgerExpenseCats.quick, id: \.self) { v in
@@ -921,12 +921,12 @@ struct RecordFormCard: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Color.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             TextField("备注（可不填，如：奶茶）", text: $store.expenseDraft.note)
                 .focused($focused, equals: .note)
                 .padding(12)
-                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(Theme.text)
                 .onChange(of: store.expenseDraft.note) { newValue in
                     if newValue.count > 30 {
@@ -950,7 +950,7 @@ struct RecordFormCard: View {
                 .minimumScaleFactor(0.72)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .background(on ? tint.opacity(0.2) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(on ? tint.opacity(0.2) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(on ? tint.opacity(0.7) : Theme.stroke, lineWidth: 1)
@@ -977,7 +977,7 @@ struct RecordFormCard: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(Theme.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(Color(hex: 0x2a1204))
+                .foregroundStyle(Theme.onCoralAccent)
         }
         .buttonStyle(.plain)
     }
@@ -1082,7 +1082,7 @@ struct LedgerCardView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Theme.inputFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             HStack(spacing: 8) {
                 ForEach(["all", "in", "out"], id: \.self) { t in
@@ -1252,7 +1252,7 @@ struct RecordEditorView: View {
             }
             .onAppear(perform: load)
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
     }
 
     private func load() {
@@ -1347,7 +1347,7 @@ struct GoalEditorView: View {
                 Text("会把「\(goal?.name ?? "")」的初始金额清零，并删除它的记录。目标金额和日期保留。")
             }
         }
-        .preferredColorScheme(.dark)
+        .appTheme()
         .onChange(of: rhythm) { _ in
             Haptics.selection()
         }
@@ -1367,9 +1367,9 @@ struct GoalEditorView: View {
                             .fill(a.color)
                             .frame(width: 26, height: 26)
                             .padding(4)
-                            .background(Color.white.opacity(0.06), in: Circle())
+                            .background(Theme.controlFill, in: Circle())
                             .overlay(
-                                Circle().stroke(accent == a.key ? Color.white : Color.clear, lineWidth: 2)
+                                Circle().stroke(accent == a.key ? Theme.selectionRing : Color.clear, lineWidth: 2)
                             )
                     }
                     .buttonStyle(.plain)
@@ -1390,7 +1390,7 @@ struct GoalEditorView: View {
                         Text(e)
                             .font(.title3)
                             .frame(width: 44, height: 40)
-                            .background(emoji == e ? Theme.mint.opacity(0.25) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(emoji == e ? Theme.mint.opacity(0.25) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(emoji == e ? Theme.mint : Color.clear, lineWidth: 1.5)
@@ -1446,7 +1446,7 @@ struct GoalEditorView: View {
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .foregroundStyle(Theme.text)
         }
         .buttonStyle(.plain)
@@ -1481,7 +1481,7 @@ struct GoalEditorView: View {
     private var pauseSection: some View {
         Section {
             Toggle("暂时歇一会儿", isOn: $paused)
-                .tint(Color(red: 96 / 255.0, green: 165 / 255.0, blue: 250 / 255.0))
+                .tint(Theme.need)
             Text("暂停催存和恢复提醒，一周后可随时回来。")
                 .font(.caption)
                 .foregroundStyle(Theme.subtext)
