@@ -14,17 +14,30 @@ extension Store {
     func syncWidgetSnapshot(immediate: Bool = false) {
         let theme = UserDefaults.standard.string(forKey: "saving-ledger-theme") ?? "system"
         let snap = makeWidgetSnapshot(themeMode: theme)
+        var signature = snap
+        signature.updatedAt = 0
+        // 内容没变就不写不 reload：进后台 inactive+background 双触发、
+        // 下拉控制中心等中断都会走到这里，重复 reload 会烧光 WidgetKit 刷新预算
+        if signature == lastSyncedWidgetSnapshot {
+            widgetReloadTask?.cancel()
+            widgetReloadTask = nil
+            return
+        }
         widgetReloadTask?.cancel()
         if immediate {
             widgetReloadTask = nil
             // 进后台前同步写完并排空队列，避免挂起后异步任务被杀、小组件停留在旧账
+            var savedOK = false
             Store.ioQueue.sync {
                 if WidgetSharedStore.save(snap) {
+                    savedOK = true
                     WidgetCenter.shared.reloadAllTimelines()
                 }
             }
+            if savedOK { lastSyncedWidgetSnapshot = signature }
             return
         }
+        lastSyncedWidgetSnapshot = signature
         widgetReloadTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }

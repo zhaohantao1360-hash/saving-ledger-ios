@@ -12,11 +12,12 @@ struct SavingLedgerEntry: TimelineEntry {
 struct SavingLedgerProvider: TimelineProvider {
     /// 快照是主 App 同步那一刻的值：跨月后「本月花出」应归零，
     /// 快照超过一天没更新时连签天数已不可信，一并清零，避免小组件长期显示旧账。
-    static func adjusted(_ snap: WidgetSnapshot?) -> WidgetSnapshot? {
+    static func adjusted(_ snap: WidgetSnapshot?, at now: Date = Date()) -> WidgetSnapshot? {
         guard var s = snap, s.updatedAt > 0 else { return snap }
-        let cal = Calendar(identifier: .gregorian)
-        let updated = Date(timeIntervalSince1970: s.updatedAt)
-        let now = Date()
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .autoupdatingCurrent
+        // updatedAt 在未来（改过时钟）时按现在算，避免误清本月花出
+        let updated = min(Date(timeIntervalSince1970: s.updatedAt), now)
         let u = cal.dateComponents([.year, .month], from: updated)
         let n = cal.dateComponents([.year, .month], from: now)
         if u.year != n.year || u.month != n.month {
@@ -42,9 +43,26 @@ struct SavingLedgerProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SavingLedgerEntry>) -> Void) {
-        let entry = SavingLedgerEntry(date: Date(), snapshot: Self.adjusted(WidgetSharedStore.load()))
-        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
-        completion(Timeline(entries: [entry], policy: .after(next)))
+        let now = Date()
+        let snap = WidgetSharedStore.load()
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .autoupdatingCurrent
+        // 额外排下个午夜与下月 1 日两个 entry：跨天清连签、跨月清本月花出
+        // 不依赖系统在边界时刻恰好重新生成 timeline
+        var dates = [now]
+        if let midnight = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) {
+            dates.append(midnight)
+        }
+        let comps = cal.dateComponents([.year, .month], from: now)
+        if let monthStart = cal.date(from: comps),
+           let nextMonth = cal.date(byAdding: .month, value: 1, to: monthStart) {
+            dates.append(nextMonth)
+        }
+        let entries = Array(Set(dates)).sorted().map {
+            SavingLedgerEntry(date: $0, snapshot: Self.adjusted(snap, at: $0))
+        }
+        let next = cal.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
+        completion(Timeline(entries: entries, policy: .after(next)))
     }
 }
 

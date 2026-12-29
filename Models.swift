@@ -255,6 +255,11 @@ extension LedgerStateV2 {
         return v.isFinite ? v : 0
     }
 
+    /// 时间戳（毫秒）夹到 1970–2100：导入/迁移的天文数字或 inf 不能污染状态导致无法落盘
+    static func clampMs(_ v: Double) -> Double {
+        v.isFinite ? min(max(v, 0), 4_102_444_800_000) : 0
+    }
+
     static func boolValue(_ any: Any?) -> Bool {
         if let b = any as? Bool { return b }
         if let n = any as? NSNumber { return n.boolValue }
@@ -317,7 +322,7 @@ extension LedgerStateV2 {
             let deadline = DayDate.isValid(dlRaw) ? dlRaw : ""
             let initial = max(0, Money.round2(doubleValue(g["initial"])))
             let createdRaw = doubleValue(g["createdAt"])
-            let createdAt = createdRaw > 0 ? createdRaw : DayDate.nowMs()
+            let createdAt = createdRaw > 0 ? clampMs(createdRaw) : DayDate.nowMs()
             let archived = boolValue(g["archived"])
             let id = stringValue(g["id"], fallback: UUID().uuidString)
             var goal = Goal(id: id, name: name, emoji: emoji, target: target, deadline: deadline, initial: initial, createdAt: createdAt, archived: archived)
@@ -342,14 +347,16 @@ extension LedgerStateV2 {
             seen.insert(goals[i].id)
         }
         // 备份里只有记录、没有目标时，建一个目标收养这些记录，避免变成无法认领的孤儿账
-        if goals.isEmpty, let rawRecs = root["records"] as? [Any],
-           rawRecs.contains(where: { $0 is [String: Any] }) {
+        let hasOrphanData = ["records", "expenses", "recurringPlans", "cooldownItems"].contains { key in
+            (root[key] as? [Any])?.contains(where: { $0 is [String: Any] }) ?? false
+        }
+        if goals.isEmpty, hasOrphanData {
             goals.append(Goal(id: UUID().uuidString, name: "导入的目标", emoji: "🌱",
                               target: 0, deadline: "", initial: 0,
                               createdAt: DayDate.nowMs(), archived: false))
         }
         let goalIds = Set(goals.map { $0.id })
-        let fallbackGoal = goals.first?.id ?? ""
+        let fallbackGoal = goals.first(where: { !$0.archived })?.id ?? goals.first?.id ?? ""
 
         // Records
         let recordsRaw = (root["records"] as? [Any]) ?? []
@@ -361,6 +368,7 @@ extension LedgerStateV2 {
             var amt = abs(doubleValue(r["amount"]))
             if !amt.isFinite { amt = 0 }
             amt = Money.round2(amt)
+            guard amt > 0 else { continue }
             let note = String(((r["note"] as? String) ?? "").prefix(40))
             let defaultCat = type == "out" ? "调整" : "其他"
             let rawCat = (r["category"] as? String) ?? defaultCat
@@ -368,7 +376,7 @@ extension LedgerStateV2 {
             let gidRaw = (r["goalId"] as? String) ?? ""
             let gid = goalIds.contains(gidRaw) ? gidRaw : fallbackGoal
             let dateRaw = (r["date"] as? String) ?? ""
-            let atRaw = doubleValue(r["at"])
+            let atRaw = clampMs(doubleValue(r["at"]))
             let date: String
             if DayDate.isValid(dateRaw) {
                 date = dateRaw
@@ -455,7 +463,7 @@ extension LedgerStateV2 {
         // Meta
         let metaObj = (root["meta"] as? [String: Any]) ?? [:]
         let createdMetaRaw = doubleValue(metaObj["createdAt"])
-        let meta = LedgerMeta(createdAt: createdMetaRaw > 0 ? createdMetaRaw : DayDate.nowMs(),
+        let meta = LedgerMeta(createdAt: createdMetaRaw > 0 ? clampMs(createdMetaRaw) : DayDate.nowMs(),
                               migratedFromV1: metaObj["migratedFromV1"] as? Bool,
                               migratedAt: metaObj["migratedAt"] as? String)
 
@@ -628,7 +636,7 @@ extension LedgerStateV2 {
                                 category: "其他",
                                 goalId: id,
                                 date: DayDate.string(from: dt),
-                                at: dt.timeIntervalSince1970 * 1000)
+                                at: clampMs(dt.timeIntervalSince1970 * 1000))
         }
         return LedgerStateV2(
             version: 2,
@@ -669,7 +677,7 @@ extension LedgerStateV2 {
                                          category: "其他",
                                          goalId: id,
                                          date: DayDate.string(from: dt),
-                                         at: dt.timeIntervalSince1970 * 1000))
+                                         at: clampMs(dt.timeIntervalSince1970 * 1000)))
             }
         }
         return LedgerStateV2(
@@ -704,7 +712,7 @@ extension LedgerStateV2 {
             for anyR in arr {
                 guard let r = anyR as? [String: Any] else { continue }
                 let amt = Money.round2(abs(doubleValue(r["amount"])))
-                let atRaw = doubleValue(r["at"])
+                let atRaw = clampMs(doubleValue(r["at"]))
                 let dateRaw = (r["date"] as? String) ?? ""
                 let date: String
                 if DayDate.isValid(dateRaw) {
@@ -841,13 +849,17 @@ enum Money {
 
 enum DayDate {
     // v2.3.4：开放给其他视图复用，避免每次渲染都新建 Calendar
-    static let calendar = Calendar(identifier: .gregorian)
+    static let calendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .autoupdatingCurrent
+        return cal
+    }()
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
+        f.timeZone = .autoupdatingCurrent
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
@@ -856,7 +868,7 @@ enum DayDate {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
+        f.timeZone = .autoupdatingCurrent
         f.dateFormat = "yyyy/MM/dd"
         return f
     }()
@@ -1015,7 +1027,11 @@ enum ISODate {
 // MARK: - Recurring plan periods (ISO week / month, same rules as web v2.1)
 
 enum PlanPeriod {
-    private static let cal = Calendar(identifier: .gregorian)
+    private static let cal: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .autoupdatingCurrent
+        return cal
+    }()
 
     /// ISO-8601 week: Monday starts the week; the week containing Jan 4 is week 1.
     static func isoWeekParts(_ date: Date) -> (year: Int, week: Int) {

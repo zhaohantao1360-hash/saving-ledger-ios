@@ -245,11 +245,17 @@ enum VoiceLedgerParser {
                 norm.append(ch)
             }
         }
+        // 千分位与「3点5万」式小数点先归一，避免金额被截断
+        norm = replace("(?<=\\d),(?=\\d)", with: "", in: norm)
+        norm = replace("(?<=\\d)点(?=\\d)", with: ".", in: norm)
         let text = norm.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty {
             return VoiceParseResult(ok: false, error: "先说一句或打一句，例如「喝奶茶花了35」")
         }
         let low = text.lowercased()
+        if has("(存了|花了|付了|取了|用了|存|花|取|付)\\s*[-−]\\s*\\d", in: low) {
+            return VoiceParseResult(ok: false, error: "金额别带负号，存入还是取出说清楚就行，例如「存了500」")
+        }
 
         // 1) kind
         var kind = "expense"
@@ -276,13 +282,14 @@ enum VoiceLedgerParser {
                 dateHit = true
             }
         }
-        if !dateHit, let m = groups("(\\d+|[一二两三四五六七八九十]+)天前", in: rest), let token = m[1] {
-            let n = Int(token) ?? Int(cnToNumber(token))
-            if n > 0 && n < 366 {
+        if !dateHit, let m = groups("(\\d+|[零〇一二两三四五六七八九十百千]+)天前", in: rest), let token = m[1] {
+            let n = Int(token) ?? Int(min(100000, cnToNumber(token)))
+            if n > 0 && n <= 3650 {
                 date = shiftDate(-n)
-                rest = replaceFirst("(\\d+|[一二两三四五六七八九十]+)天前", with: " ", in: rest)
-                dateHit = true
             }
+            // 超限也把这段摘掉，避免里面的数字被当成金额
+            rest = replaceFirst("(\\d+|[零〇一二两三四五六七八九十百千]+)天前", with: " ", in: rest)
+            dateHit = true
         }
         if !dateHit, let m = groups("(\\d{4})年(\\d{1,2})月(\\d{1,2})[日号]?", in: rest),
            let yys = m[1], let mms = m[2], let dds = m[3],
@@ -303,6 +310,13 @@ enum VoiceLedgerParser {
             if DayDate.isValid(candidate) && candidate > today {
                 let prev = String(format: "%04d-%02d-%02d", y - 1, mm, dd)
                 if DayDate.isValid(prev) { candidate = prev }
+            }
+            if !DayDate.isValid(candidate) {
+                // 「2月29日」在平年指最近一个闰年的那天
+                for back in 1...4 {
+                    let prev = String(format: "%04d-%02d-%02d", y - back, mm, dd)
+                    if DayDate.isValid(prev) && prev <= today { candidate = prev; break }
+                }
             }
             if DayDate.isValid(candidate) && candidate <= today {
                 date = candidate
@@ -330,28 +344,65 @@ enum VoiceLedgerParser {
         let nsRest = rest as NSString
         let prefixBefore = "(花了|花|用了|付了|付|交|存了|存|取了|取|是|一共|总共|共|了)$"
 
-        // 3a0) 阿拉伯数字 + 中文单位 + 块/元/钱：「5万块」= 50000、「5万5千块」= 55000、「2.5万块」= 25000。
-        // 不单独处理的话，下面的中文候选只剩单个「万」= 10000 会胜出，金额差一个数量级。
-        for m in matches("(\\d+(?:\\.\\d+)?)\\s*(万|千|百|十)(?:\\s*(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*(千|百|十)?)?\\s*(块|元|钱)", in: rest) {
-            let full = substring(rest, m.range)
-            guard let g = groups("^(\\d+(?:\\.\\d+)?)\\s*(万|千|百|十)(?:\\s*(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*(千|百|十)?)?\\s*(块|元|钱)$", in: full),
-                  let baseStr = g[1], let base = Double(baseStr), let unitStr = g[2] else { continue }
-            let unit: Double = unitStr == "万" ? 10000 : (unitStr == "千" ? 1000 : (unitStr == "百" ? 100 : 10))
-            var value = base * unit
-            if let subStr = g[3] {
-                let subVal = Double(subStr) ?? cnToNumber(subStr)
-                if let subUnitStr = g[4] {
-                    let subUnit: Double = subUnitStr == "千" ? 1000 : (subUnitStr == "百" ? 100 : 10)
-                    value += subVal * subUnit
-                } else if subVal >= 10 {
-                    value += subVal            // 「5万5000块」后半是绝对金额
-                } else if unit >= 100 {
-                    value += subVal * (unit / 10)   // 「5万5块」= 55000
+        // 3a0) 阿拉伯数字 + 中文单位链：「5万块」= 50000、「5万5千5百块」= 55500、「2.5万块」= 25000。
+        // 不单独处理的话，下面的中文候选只剩单个「万」= 10000 会胜出，金额差一个数量级；
+        // 长链必须整段解析，否则正则会从中间截取后缀（「5千5百块」）把金额算小 10 倍。
+        func chainValue(_ chain: String, tail: String?) -> Double? {
+            var value = 0.0
+            var prevBase: Double? = nil
+            var prevUnit = 0.0
+            var lastBase = 0.0
+            var lastUnit = 0.0
+            for sm in matches("(\\d+(?:\\.\\d+)?)\\s*(万|千|百|十)", in: chain) {
+                let seg = substring(chain, sm.range)
+                guard let g = groups("^(\\d+(?:\\.\\d+)?)\\s*(万|千|百|十)$", in: seg),
+                      let baseStr = g[1], let base = Double(baseStr), let unitStr = g[2] else { return nil }
+                let unit: Double = unitStr == "万" ? 10000 : (unitStr == "千" ? 1000 : (unitStr == "百" ? 100 : 10))
+                if let pb = prevBase, pb.truncatingRemainder(dividingBy: 1) != 0,
+                   unit == prevUnit / 10, base < 10, base.truncatingRemainder(dividingBy: 1) == 0 {
+                    // 「1.5万5千」口语是 15500：小数段的下一位按再低一位计，不重复加
+                    value += base * (unit / 10)
+                } else {
+                    value += base * unit
+                }
+                prevBase = base
+                prevUnit = unit
+                lastBase = base
+                lastUnit = unit
+            }
+            if lastUnit == 0 { return nil }
+            if let tail = tail {
+                let tailVal = Double(tail) ?? cnToNumber(tail)
+                if tailVal >= 10 {
+                    value += tailVal            // 「5万5000块」后半是绝对金额
+                } else if tailVal > 0 {
+                    var scale = lastUnit / 10   // 「5万5块」= 55000、「5十5块」= 55
+                    if lastBase.truncatingRemainder(dividingBy: 1) != 0 { scale /= 10 }
+                    value += tailVal * scale
                 }
             }
-            guard value.isFinite, value > 0 else { continue }
+            return value
+        }
+        for m in matches("((?:\\d+(?:\\.\\d+)?\\s*(?:万|千|百|十)\\s*)+)(?:(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*)?(块|元|钱)", in: rest) {
+            let full = substring(rest, m.range)
+            guard let g = groups("^((?:\\d+(?:\\.\\d+)?\\s*(?:万|千|百|十)\\s*)+)(?:(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*)?(块|元|钱)$", in: full),
+                  let chain = g[1], let value = chainValue(chain, tail: g[2]),
+                  value.isFinite, value > 0 else { continue }
             consider(Cand(value: (value * 100).rounded() / 100,
                           index: m.range.location, len: m.range.length, score: 9, isArabic: true))
+        }
+        // 无「块」后缀的长链「存了5万5千5百」：至少两段才认，避免把单个「5万」类计数误判
+        for m in matches("((?:\\d+(?:\\.\\d+)?\\s*(?:万|千|百|十)\\s*){2,})(?:(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*)?", in: rest) {
+            let afterIdx = m.range.location + m.range.length
+            let after = nsRest.substring(from: min(nsRest.length, afterIdx))
+            if has("^(块|元|钱)", in: after) { continue }
+            if has("^\\s*(个|杯|件|本|次|天|月|年|号|人|张|斤|只|盒|包|瓶|份|碗|位|条|毫升|升|克|米|岁|小时|分钟|秒|层|楼)", in: after) { continue }
+            let full = substring(rest, m.range)
+            guard let g = groups("^((?:\\d+(?:\\.\\d+)?\\s*(?:万|千|百|十)\\s*){2,})(?:(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*)?$", in: full),
+                  let chain = g[1], let value = chainValue(chain, tail: g[2]),
+                  value.isFinite, value > 0 else { continue }
+            consider(Cand(value: (value * 100).rounded() / 100,
+                          index: m.range.location, len: m.range.length, score: 8, isArabic: true))
         }
 
         // 3a) Arabic digits
@@ -382,7 +433,17 @@ enum VoiceLedgerParser {
                 len += full.utf16.count
                 let tail = nsRest.substring(from: min(nsRest.length, idx + len))
                 if tail.hasPrefix("钱") { len += 1 }
-            } else if has("^\\s*(块|元|钱|毛|角)", in: after) {
+            } else if let g = groups("^\\s*(毛|角)(?:([0-9零〇一二两三四五六七八九])分?)?", in: after),
+                      let full = g[0], !full.isEmpty {
+                // 「5毛」= ¥0.5、「5毛5分」= ¥0.55
+                score += 5
+                v = v / 10
+                if let d2s = g[2] {
+                    v += (Double(d2s) ?? Double(max(0, cnDigit(Character(d2s))))) / 100
+                }
+                v = (v * 100).rounded() / 100
+                len += full.utf16.count
+            } else if has("^\\s*(块|元|钱)", in: after) {
                 score += 5
             } else if has("^\\s*(百|千|万|十)", in: after) && !has("^\\s*(百|千|万|十)\\s*(块|元|钱)", in: after) {
                 if let g = groups("^\\s*(百|千|万|十)", in: after), let unit = g[1] {
@@ -394,7 +455,8 @@ enum VoiceLedgerParser {
                     }
                     let tail = nsRest.substring(from: min(nsRest.length, idx + len))
                     if let ch = tail.first, let dv = Int(String(ch)) {
-                        let sub: Double = unit == "百" ? 10 : (unit == "千" ? 100 : (unit == "万" ? 1000 : 0))
+                        var sub: Double = unit == "百" ? 10 : (unit == "千" ? 100 : (unit == "万" ? 1000 : 1))
+                        if numStr.contains(".") { sub /= 10 }
                         v += Double(dv) * sub
                         len += 1
                     }
@@ -460,6 +522,9 @@ enum VoiceLedgerParser {
         }
         if chosen.value > 9999999 {
             return VoiceParseResult(ok: false, error: "金额太大，检查一下是不是听错了")
+        }
+        if chosen.value < 0.01 {
+            return VoiceParseResult(ok: false, error: "金额太小了，至少 ¥0.01")
         }
         let amount = (chosen.value * 100).rounded() / 100
 
@@ -583,7 +648,11 @@ struct ExpenseAnalysis {
 }
 
 enum ExpenseAnalytics {
-    private static let cal = Calendar(identifier: .gregorian)
+    private static let cal: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .autoupdatingCurrent
+        return cal
+    }()
 
     static func addDays(_ dateStr: String, _ n: Int) -> String {
         guard let d = DayDate.parse(dateStr) else { return DayDate.todayStr() }

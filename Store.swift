@@ -50,6 +50,8 @@ final class Store: ObservableObject {
     @Published var toast: ToastMessage?
     @Published var celebrating: String?
     @Published var pendingImport: PendingImport?
+    /// 启动时 v2 数据损坏/语义无效：原文已存 corruptKey，界面弹一次提示并给导出副本入口
+    @Published var corruptDataDetected = false
     // v2.3
     @Published var weeklyAdviceOpen: Bool = false
     @Published var completingGoal: CompleteSheetTarget?
@@ -65,6 +67,8 @@ final class Store: ObservableObject {
     private var persistTask: Task<Void, Never>?
     private var pendingState: LedgerStateV2?
     var widgetReloadTask: Task<Void, Never>?
+    /// 上次成功同步的小组件快照（updatedAt 归零后比较），内容没变就不重复 reload 烧 WidgetKit 预算
+    var lastSyncedWidgetSnapshot: WidgetSnapshot?
 
     // Storage keys. v1 key is kept untouched after migration as a safety net.
     static let v2Key = "saving-ledger-v2"
@@ -95,7 +99,8 @@ final class Store: ObservableObject {
             }
         }
 
-        if loaded == nil, let data = defaults.data(forKey: Store.v1Key) {
+        // v2 已损坏时不要再拿陈旧 v1 迁移结果覆盖 v2 主键；v1 原数据仍留在 v1Key 不动
+        if loaded == nil, !v2Unreadable, let data = defaults.data(forKey: Store.v1Key) {
             if let v1 = try? JSONDecoder().decode(V1State.self, from: data) {
                 loaded = LedgerStateV2.migrateIOSV1(v1)
                 needsSave = true
@@ -112,6 +117,7 @@ final class Store: ObservableObject {
         // 等用户真正修改数据时才落盘，给人工恢复留机会。
         if loaded == nil && !v2Unreadable { needsSave = true }
         state = st
+        corruptDataDetected = v2Unreadable
         draft = RecordDraft(goalId: st.activeGoalId)
         if needsSave { Store.writeState(st) }
         endExpiredPauses()
@@ -164,10 +170,14 @@ final class Store: ObservableObject {
         if blocking {
             // 必须走串行 ioQueue 同步执行：直接在主线程写会绕过队列里尚未执行的
             // 旧快照写入，旧账随后落盘覆盖新账；同时排空队列保证挂起前全部写完。
+            var writeOK = true
             Store.ioQueue.sync {
                 if let snapshot = snapshot {
-                    Store.writeState(snapshot)
+                    writeOK = Store.writeState(snapshot)
                 }
+            }
+            if !writeOK {
+                showToast("数据保存失败，请先导出一份备份", duration: 4)
             }
         } else if let snapshot = snapshot {
             Store.ioQueue.async {
@@ -179,10 +189,11 @@ final class Store: ObservableObject {
         syncWidgetSnapshot(immediate: blocking)
     }
 
-    nonisolated static func writeState(_ snapshot: LedgerStateV2) {
-        if let data = try? JSONEncoder().encode(snapshot) {
-            UserDefaults.standard.set(data, forKey: "saving-ledger-v2")
-        }
+    @discardableResult
+    nonisolated static func writeState(_ snapshot: LedgerStateV2) -> Bool {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return false }
+        UserDefaults.standard.set(data, forKey: "saving-ledger-v2")
+        return true
     }
 
     /// 后台串行队列写盘（不阻塞主线程）；仅在需要时使用。
@@ -236,9 +247,10 @@ final class Store: ObservableObject {
     }
 
     var monthNetNow: Double {
-        let key = String(DayDate.todayStr().prefix(7))
+        let today = DayDate.todayStr()
+        let key = String(today.prefix(7))
         var s = 0.0
-        for r in state.records where String(r.date.prefix(7)) == key {
+        for r in state.records where String(r.date.prefix(7)) == key && r.date <= today {
             s += r.isOut ? -r.amount : r.amount
         }
         return Money.round2(s)
@@ -447,8 +459,8 @@ final class Store: ObservableObject {
     }
 
     func setMonthlyExpenseBudget(_ value: Double?) {
-        if let v = value, !v.isFinite || v > Money.maxAmount {
-            showToast("预算太大了，检查一下")
+        if let v = value, !v.isFinite || v > Money.maxAmount || (v > 0 && v < 0.01) {
+            showToast("预算要在 ¥0.01 到一万亿之间")
             return
         }
         var s = state
@@ -610,8 +622,19 @@ final class Store: ObservableObject {
 
     func updateRecord(_ rec: LedgerRecord) {
         guard let idx = state.records.firstIndex(where: { $0.id == rec.id }) else { return }
+        var clean = rec
+        clean.amount = Money.round2(abs(rec.amount))
+        guard clean.amount > 0 else {
+            showToast("金额至少 ¥0.01")
+            return
+        }
+        // 不许把记录移进已归档目标（与 addRecord 口径一致）；原本就在该目标的编辑不受影响
+        if clean.goalId != state.records[idx].goalId, let g = goal(clean.goalId), g.archived {
+            showToast("「\(g.name)」已归档，先恢复再移入")
+            return
+        }
         var s = state
-        s.records[idx] = rec
+        s.records[idx] = clean
         state = s
         showToast("已保存")
     }
@@ -638,7 +661,7 @@ final class Store: ObservableObject {
         var g = Goal(id: UUID().uuidString,
                      name: cleanName,
                      emoji: emoji.isEmpty ? "🌱" : emoji,
-                     target: Money.round2(target),
+                     target: max(0, Money.round2(target)),
                      deadline: DayDate.isValid(deadline) ? deadline : "",
                      initial: max(0, Money.round2(initial)),
                      createdAt: DayDate.nowMs(),
@@ -672,14 +695,20 @@ final class Store: ObservableObject {
 
     func updateGoal(_ g: Goal) {
         guard let idx = state.goals.firstIndex(where: { $0.id == g.id }) else { return }
+        var clean = g
+        clean.target = max(0, Money.round2(g.target))
+        clean.initial = max(0, Money.round2(g.initial))
+        if let ra = g.rhythmAmount {
+            clean.rhythmAmount = ra.isFinite && ra > 0 ? Money.round2(ra) : nil
+        }
         let before = saved(for: state.goals[idx])
         var s = state
-        s.goals[idx] = g
+        s.goals[idx] = clean
         state = s
         showToast("目标已更新")
-        let after = saved(for: g)
-        if before < g.target && after >= g.target {
-            celebrate(g.name)
+        let after = saved(for: clean)
+        if before < clean.target && after >= clean.target {
+            celebrate(clean.name)
         }
     }
 
@@ -958,7 +987,7 @@ final class Store: ObservableObject {
         let rawCat = (plan.category ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         p.category = String((rawCat.isEmpty ? "工资结余" : rawCat).prefix(20))
         if p.goalId.isEmpty || goal(p.goalId) == nil {
-            p.goalId = currentGoal?.id ?? state.goals.first?.id ?? ""
+            p.goalId = currentGoal?.id ?? state.goals.first(where: { !$0.archived })?.id ?? state.goals.first?.id ?? ""
         }
         var s = state
         if let idx = s.recurringPlans.firstIndex(where: { $0.id == p.id }) {
@@ -1094,7 +1123,7 @@ final class Store: ObservableObject {
         }
         let h = [12, 24, 72].contains(hours) ? hours : 24
         var gid: String? = nil
-        if goal(goalId) != nil {
+        if let g = goal(goalId), !g.archived {
             gid = goalId
         } else {
             gid = currentGoal?.id
@@ -1303,7 +1332,8 @@ final class Store: ObservableObject {
             }
             st = normalized
         }
-        if st.goals.isEmpty && st.records.isEmpty {
+        if st.goals.isEmpty && st.records.isEmpty && st.expenses.isEmpty
+            && st.recurringPlans.isEmpty && st.cooldownItems.isEmpty {
             return .failure(.empty)
         }
         return .success(st)
@@ -1316,6 +1346,7 @@ final class Store: ObservableObject {
         }
         UserDefaults.standard.set(prev, forKey: Store.preimportKey)
         state = st
+        flushPendingSync(blocking: true)
         resetDraft()
         pendingImport = nil
         showToast("已导入 \(st.records.count) 笔记录")
@@ -1328,6 +1359,7 @@ final class Store: ObservableObject {
         }
         UserDefaults.standard.set(prev, forKey: Store.beforeClearKey)
         state = LedgerStateV2.defaultState()
+        flushPendingSync(blocking: true)
         resetDraft()
         pendingImport = nil
         showToast("已清空，重新开始")
@@ -1335,7 +1367,7 @@ final class Store: ObservableObject {
 
     /// 本机快照（导入前 / 清空前）是否存在，供「我的 → 数据」显示恢复入口。
     func hasSnapshot(key: String) -> Bool {
-        UserDefaults.standard.data(forKey: key) != nil
+        UserDefaults.standard.object(forKey: key) != nil
     }
 
     /// 恢复本机快照。恢复前把当前数据写回同一快照位，恢复错了还能再点一次换回来。
@@ -1348,10 +1380,13 @@ final class Store: ObservableObject {
             showToast("这份快照读不出来，没能恢复")
             return
         }
-        if let cur = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(cur, forKey: key)
+        guard let cur = try? JSONEncoder().encode(state) else {
+            showToast("当前数据快照保存失败，已取消恢复")
+            return
         }
+        UserDefaults.standard.set(cur, forKey: key)
         state = st
+        flushPendingSync(blocking: true)
         resetDraft()
         pendingImport = nil
         showToast("已恢复快照（\(st.records.count) 笔记录）")

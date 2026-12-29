@@ -313,7 +313,7 @@ enum RhythmEngine {
         let start = DayDate.weekStartStr()
         let startDate = DayDate.date(from: start)
         let endDate = DayDate.addDays(6, from: startDate)
-        let end = DayDate.string(from: endDate)
+        let end = min(DayDate.string(from: endDate), DayDate.todayStr())
         let ins = state.records.filter { !$0.isOut && $0.date >= start && $0.date <= end }
         let outs = state.records.filter { $0.isOut && $0.date >= start && $0.date <= end }
         let exps = state.expenses.filter { $0.date >= start && $0.date <= end }
@@ -401,12 +401,12 @@ extension Store {
         var g = s.goals[idx]
         let factor = 1.0 - Double(pct) / 100.0
         if let ra = g.rhythmAmount, ra > 0 {
-            g.rhythmAmount = max(1, Money.round2(ra * factor))
+            g.rhythmAmount = max(0.01, Money.round2(ra * factor))
             s.goals[idx] = g
             state = s
             showToast("节奏已调低 \(pct)% · " + GoalMeta.rhythmLabel(g.rhythm) + " " + Money.s(g.rhythmAmount ?? 0))
         } else if g.target > 0 {
-            g.target = max(1, Money.round2(g.target * factor))
+            g.target = max(0.01, Money.round2(g.target * factor))
             s.goals[idx] = g
             state = s
             showToast("目标已调低 \(pct)% · " + Money.s(g.target))

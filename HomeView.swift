@@ -635,7 +635,7 @@ struct RecordFormCard: View {
     @EnvironmentObject private var router: AppRouter
     @FocusState private var focused: Field?
     @State private var showVoice = false
-    @State private var handledFocusTick = 0
+    @State private var focusTask: Task<Void, Never>?
 
     enum Field { case amount, note }
 
@@ -694,20 +694,30 @@ struct RecordFormCard: View {
             VoiceRecordView()
         }
         .onChange(of: router.recordFocusTick) { tick in
-            handledFocusTick = tick
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                focused = .amount
-            }
+            router.lastHandledFocusTick = tick
+            scheduleFocus()
         }
         .onAppear {
             // iOS 16–25 / iPad 只挂载当前页：深链切页与 tick 自增同一事务完成，
-            // 本卡挂载时 onChange 不会触发，靠 onAppear 补聚焦
-            if router.recordFocusTick != handledFocusTick {
-                handledFocusTick = router.recordFocusTick
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    focused = .amount
-                }
+            // 本卡挂载时 onChange 不会触发，靠 onAppear 补聚焦；
+            // 已处理 tick 存 router，重挂载后不会重复弹键盘
+            if router.recordFocusTick != router.lastHandledFocusTick {
+                router.lastHandledFocusTick = router.recordFocusTick
+                scheduleFocus()
             }
+        }
+        .onDisappear {
+            focusTask?.cancel()
+            focusTask = nil
+        }
+    }
+
+    private func scheduleFocus() {
+        focusTask?.cancel()
+        focusTask = Task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, router.tab == .home else { return }
+            focused = .amount
         }
     }
 
@@ -1395,11 +1405,16 @@ struct RecordEditorView: View {
     @State private var note = ""
     @State private var goalId = ""
     @State private var loaded = false
+    @State private var isLoading = false
 
     private var categoryOptions: [String] {
-        var opts = LedgerCats.all
+        var opts = LedgerCats.forType(type)
         if !category.isEmpty && !opts.contains(category) { opts.append(category) }
         return opts
+    }
+
+    private var goalOptions: [Goal] {
+        store.state.goals.filter { !$0.archived || $0.id == record.goalId }
     }
 
     var body: some View {
@@ -1412,6 +1427,8 @@ struct RecordEditorView: View {
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: type) { newType in
+                        // 回填期间不重置分类，否则取出记录的原分类会被静默改掉
+                        guard !isLoading else { return }
                         let cats = LedgerCats.forType(newType)
                         if !cats.contains(category) { category = cats.first ?? "其他" }
                     }
@@ -1428,9 +1445,9 @@ struct RecordEditorView: View {
                         }
                     }
                     TextField("备注", text: $note)
-                    if store.state.goals.count > 1 {
+                    if goalOptions.count > 1 {
                         Picker("所属目标", selection: $goalId) {
-                            ForEach(store.state.goals) { g in
+                            ForEach(goalOptions) { g in
                                 Text(g.emoji + " " + g.name + (g.archived ? "（已归档）" : "")).tag(g.id)
                             }
                         }
@@ -1469,12 +1486,14 @@ struct RecordEditorView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
+        isLoading = true
         type = record.isOut ? "out" : "in"
         amountText = Money.plain(record.amount)
         date = DayDate.date(from: record.date)
         category = record.category
         note = record.note
         goalId = record.goalId
+        DispatchQueue.main.async { isLoading = false }
     }
 
     private func save() {
@@ -1491,7 +1510,7 @@ struct RecordEditorView: View {
         rec.date = dateStr
         rec.at = dateStr == DayDate.todayStr() ? DayDate.nowMs() : DayDate.noonMs(dateStr)
         rec.note = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
-        if store.state.goals.count > 1 && !goalId.isEmpty {
+        if goalOptions.count > 1 && !goalId.isEmpty {
             rec.goalId = goalId
         }
         store.updateRecord(rec)
@@ -1518,6 +1537,7 @@ struct GoalEditorView: View {
     @State private var rhythmAmountText = ""
     @State private var accent = "mint"
     @State private var paused = false
+    @State private var initialPaused = false
     @State private var loaded = false
     @State private var showResetConfirm = false
 
@@ -1736,6 +1756,7 @@ struct GoalEditorView: View {
                 rhythmAmountText = ""
             }
             paused = RhythmEngine.isPausedNow(g)
+            initialPaused = paused
         } else {
             name = ""
             emoji = "🌱"
@@ -1747,6 +1768,7 @@ struct GoalEditorView: View {
             rhythm = "flexible"
             rhythmAmountText = ""
             paused = false
+            initialPaused = false
         }
     }
 
@@ -1754,15 +1776,25 @@ struct GoalEditorView: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanName = String((trimmed.isEmpty ? "存钱目标" : trimmed).prefix(20))
         let targetRaw = Double(targetText.trimmingCharacters(in: .whitespaces)) ?? 0
-        guard targetRaw.isFinite, targetRaw > 0, targetRaw <= Money.maxAmount else {
+        guard targetRaw.isFinite, targetRaw >= 0.01, targetRaw <= Money.maxAmount else {
             store.showToast("目标金额要在 ¥0.01 到一万亿之间")
             return
         }
         let target = Money.round2(targetRaw)
         let deadlineStr = hasDeadline ? DayDate.string(from: deadline) : ""
-        let initial = max(0, Money.round2(Double(initialText.trimmingCharacters(in: .whitespaces)) ?? 0))
+        let initialRaw = Double(initialText.trimmingCharacters(in: .whitespaces)) ?? 0
+        guard initialRaw.isFinite, initialRaw >= 0, initialRaw <= Money.maxAmount else {
+            store.showToast("初始金额要在 ¥0 到一万亿之间")
+            return
+        }
+        let initial = Money.round2(initialRaw)
         let raRaw = rhythmAmountText.trimmingCharacters(in: .whitespaces)
-        let raVal = raRaw.isEmpty ? nil : Money.round2(Double(raRaw) ?? 0)
+        let raParsed = raRaw.isEmpty ? nil : Double(raRaw)
+        if let raParsed = raParsed, !raParsed.isFinite || raParsed < 0 || raParsed > Money.maxAmount {
+            store.showToast("每次计划金额要在 ¥0 到一万亿之间")
+            return
+        }
+        let raVal = raParsed.map { Money.round2($0) }
         let rhythmAmount: Double? = (raVal != nil && raVal! > 0) ? raVal : nil
         if var g = goal {
             g.name = cleanName
@@ -1773,15 +1805,17 @@ struct GoalEditorView: View {
             g.rhythm = GoalMeta.normalizeRhythm(rhythm)
             g.rhythmAmount = rhythmAmount
             g.accent = GoalMeta.normalizeAccent(accent)
-            if paused {
-                if g.status != "paused" || !RhythmEngine.isPausedNow(g) {
+            // 只有用户实际拨动了开关才改暂停状态；普通编辑不顺延 pausedUntil、不清 snooze
+            if paused != initialPaused {
+                if paused {
                     g.status = "paused"
                     g.pausedUntil = DayDate.string(from: DayDate.addDays(7, from: Date()))
-                }
-            } else {
-                // 只在从暂停恢复时清免打扰；普通编辑不要顺手清掉 snooze
-                if g.status == "paused" {
+                } else if g.status == "paused" {
                     g.status = "active"
+                    g.pausedUntil = nil
+                    g.snoozeUntil = nil
+                } else {
+                    // active 但有未来 pausedUntil（下周再开始）：关掉开关即取消顺延
                     g.pausedUntil = nil
                     g.snoozeUntil = nil
                 }

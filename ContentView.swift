@@ -44,6 +44,9 @@ final class AppRouter: ObservableObject {
     @Published var statsSection: String = "save"
     /// v2.3.2：小组件深链 / 快捷入口自增，记一笔卡监听后自动聚焦金额框
     @Published var recordFocusTick: Int = 0
+    /// 已处理过的聚焦 tick 存在 router 里跨重挂载保留，
+    /// 否则 iOS 16–25 / iPad 切页重挂载后每次回总览都会再弹键盘
+    var lastHandledFocusTick: Int = 0
 }
 
 struct ContentView: View {
@@ -75,6 +78,11 @@ struct ContentView: View {
         .onAppear {
             store.endExpiredPauses()
             store.syncWidgetSnapshot()
+        }
+        .alert("数据读不出来", isPresented: $store.corruptDataDetected) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("本机账本数据已损坏或格式不对，原文已在本机保留副本、没有被覆盖。先不要记新账：到「我的 → 数据」导出损坏数据副本留底，再导入一份之前的 JSON 备份恢复。")
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
@@ -121,6 +129,10 @@ struct ContentView: View {
         }
         switch host {
         case "add":
+            // 先关掉盖在上面的 sheet，否则草稿在 sheet 背后被清、落不到记账卡
+            store.completingGoal = nil
+            store.presentAdjust = nil
+            store.newGoalCarry = nil
             router.tab = .home
             // 深链是「新记一笔」：草稿日期回到今天、清掉上次没提交的金额/备注，
             // 避免跨天常驻或补记旧日期后从小组件进来记错日期/金额拼接

@@ -82,7 +82,9 @@ enum WidgetSharedStore {
            let snap = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) {
             candidates.append(snap)
         }
-        return candidates.max(by: { $0.updatedAt < $1.updatedAt })
+        // 时钟拨快时写的未来时间戳不能长期盖住新快照，比较时钳到现在附近
+        let cap = Date().timeIntervalSince1970 + 300
+        return candidates.max(by: { min($0.updatedAt, cap) < min($1.updatedAt, cap) })
     }
 
     /// 同时写容器文件和 UserDefaults，任何一边可用就行；两边都不可用时返回 false。
