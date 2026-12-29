@@ -582,21 +582,30 @@ struct GoalRingView: View {
     private var ringBackdrop: some View {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
-            let r = size / 2 - 7
+            let r = size / 2 - 8
             let cx = size / 2
             let cy = size / 2
             ZStack {
                 Circle()
-                    .stroke(Theme.ringTrack, lineWidth: 9)
+                    .stroke(Theme.ringTrack, lineWidth: 11)
                 Circle()
                     .trim(from: 0, to: CGFloat(max(pct, 0.0001)))
-                    .stroke(accent.color, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                    .stroke(
+                        AngularGradient(
+                            gradient: Gradient(colors: [accent.hi, accent.color, accent.color]),
+                            center: .center,
+                            startAngle: .degrees(-90),
+                            endAngle: .degrees(270)
+                        ),
+                        style: StrokeStyle(lineWidth: 11, lineCap: .round)
+                    )
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: accent.color.opacity(0.55), radius: 5)
+                    .shadow(color: accent.color.opacity(0.50), radius: 6)
                 ForEach([25, 50, 75, 100], id: \.self) { m in
                     tickDot(m, r: r, cx: cx, cy: cy)
                 }
                 if pct > 0.004 {
+                    haloDot(r: r, cx: cx, cy: cy)
                     glowDot(r: r, cx: cx, cy: cy)
                 }
             }
@@ -617,15 +626,27 @@ struct GoalRingView: View {
             .position(x: x, y: y)
     }
 
+    private func haloDot(r: CGFloat, cx: CGFloat, cy: CGFloat) -> some View {
+        let angle = (pct * 360.0 - 90.0) * Double.pi / 180.0
+        let x = cx + r * CGFloat(cos(angle))
+        let y = cy + r * CGFloat(sin(angle))
+        return Circle()
+            .fill(accent.color.opacity(0.22))
+            .frame(width: 24, height: 24)
+            .position(x: x, y: y)
+            .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)
+    }
+
     private func glowDot(r: CGFloat, cx: CGFloat, cy: CGFloat) -> some View {
         let angle = (pct * 360.0 - 90.0) * Double.pi / 180.0
         let x = cx + r * CGFloat(cos(angle))
         let y = cy + r * CGFloat(sin(angle))
         return Circle()
-            .fill(accent.color)
-            .frame(width: 9, height: 9)
+            .fill(accent.hi)
+            .frame(width: 11, height: 11)
+            .overlay(Circle().stroke(Color.white, lineWidth: 1.8))
             .position(x: x, y: y)
-            .shadow(color: accent.color.opacity(0.95), radius: 6)
+            .shadow(color: accent.color.opacity(0.95), radius: 7)
             .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)
     }
 
@@ -633,7 +654,7 @@ struct GoalRingView: View {
     private var centerText: some View {
         VStack(spacing: 1) {
             if mode == .saved {
-                rollingText(Money.s(saved), size: 21, color: Theme.text)
+                rollingText(Money.s(saved), size: 22, color: Theme.text)
                 Text("/ " + Money.s(goal.target))
                     .font(.system(size: 10.5))
                     .monospacedDigit()
@@ -645,9 +666,12 @@ struct GoalRingView: View {
                         .font(.system(size: 11.5, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(accent.color)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1)
+                        .background(accent.tint(0.12), in: Capsule())
                 }
             } else if mode == .left {
-                rollingText(Money.s(max(0, goal.target - saved)), size: 21, color: Theme.text)
+                rollingText(Money.s(max(0, goal.target - saved)), size: 22, color: Theme.text)
                 Text("还差")
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.subtext)
@@ -804,15 +828,7 @@ struct RecoveryCardView: View {
                 .buttonStyle(.plain)
             }
         }
-        .card()
-        .background(
-            LinearGradient(colors: [Theme.need.opacity(0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Theme.need.opacity(0.28), lineWidth: 1)
-        )
+        .tintedCard(tint: Theme.need, padding: 18, strength: 0.22)
         .sheet(isPresented: $showAdjust) {
             AdjustPlanSheet(goalId: goal.id, initialMode: "rhythm")
                 .environmentObject(store)
@@ -855,15 +871,7 @@ struct WeeklyReviewCardView: View {
                 questionView
             }
         }
-        .card()
-        .background(
-            LinearGradient(colors: [Theme.violet.opacity(0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Theme.violet.opacity(0.28), lineWidth: 1)
-        )
+        .tintedCard(tint: Theme.violet, padding: 18, strength: 0.24)
     }
 
     private var numbersRow: some View {

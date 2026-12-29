@@ -50,18 +50,38 @@ enum Theme {
     }
 
     // Backgrounds & surfaces
-    static let bgTop = dyn(0xF4F6F9, 0x0B0F14)
-    static let bgBottom = dyn(0xF5F7FA, 0x0F141B)
-    static let surface = dyn(0xFFFFFF, 0x131A22)
-    static let surface2 = dyn(0xEEF2F7, 0x1A232E)
-    static let cardFill = dyn(0xFFFFFF, 0x131A22)
-    static let cardStroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.07)
-    static let stroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.07)
-    static let barTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.07)
-    static let ringTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.08)
-    static let ringTick = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.22, darkAlpha: 0.24)
+    static let bgTop = dyn(0xF5F7FC, 0x080D18)
+    static let bgBottom = dyn(0xEDF2FA, 0x0B1324)
+    static let surface = dyn(0xFFFFFF, 0x111827)
+    static let surface2 = dyn(0xEEF3FA, 0x131C2E)
+    static let cardFill = dyn(0xFFFFFF, 0x131C2E)
+    static let cardFill2 = dyn(0xFFFFFF, 0x111827)
+    static let cardStroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.09)
+    static let cardHighlight = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.0, darkAlpha: 0.16)
+    static let stroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.09)
+    static let barTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.09)
+    static let ringTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
+    static let ringTick = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.20, darkAlpha: 0.24)
     static let chartGrid = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.10)
-    static let shadowColor = dyn(0x0F172A, 0x000000, lightAlpha: 0.12, darkAlpha: 0.28)
+    static let shadowColor = dyn(0x0F172A, 0x000000, lightAlpha: 0.14, darkAlpha: 0.42)
+
+    // v2.3.3 视觉升级：渐变主卡 / 花钱卡 / 语义入口
+    static let heroA = Color(hex: 0x064E3B)
+    static let heroB = Color(hex: 0x047857)
+    static let heroC = Color(hex: 0x059669)
+    static let heroD = Color(hex: 0x10B981)
+    static let spendBgTop = dyn(0xFFE7CF, 0x3B2419)
+    static let spendBgMid = dyn(0xFFDEDA, 0x2C1D2B)
+    static let spendBgBottom = dyn(0xFFF1DE, 0x131C2E)
+    static let spendLabel = dyn(0x9A3412, 0xFFD3B0)
+    static let spendTotal = dyn(0xC2410C, 0xFFB285)
+    static let spendLink = dyn(0xB93D0C, 0xFFAD82)
+    static let amberCardTop = dyn(0xFFF4D8, 0x3A2C14)
+    static let amberCardBottom = dyn(0xFFE7C2, 0x131C2E)
+    static let iceCardTop = dyn(0xE6F3FF, 0x16293F)
+    static let iceCardBottom = dyn(0xDCEBFF, 0x131C2E)
+    static let violetCardTop = dyn(0xFBF8FF, 0x2B2145)
+    static let violetCardBottom = dyn(0xF0FBF6, 0x131C2E)
 
     // Controls & translucent fills
     static let controlFill = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.06)
@@ -155,9 +175,10 @@ struct BackgroundView: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.mint.opacity(0.12), .clear], center: .topLeading, startRadius: 10, endRadius: 420)
-            RadialGradient(colors: [Theme.need.opacity(0.07), .clear], center: .topTrailing, startRadius: 10, endRadius: 380)
-            RadialGradient(colors: [Theme.coral.opacity(0.05), .clear], center: .bottom, startRadius: 10, endRadius: 520)
+            RadialGradient(colors: [Theme.mint.opacity(0.20), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
+            RadialGradient(colors: [Theme.need.opacity(0.11), .clear], center: .topTrailing, startRadius: 10, endRadius: 400)
+            RadialGradient(colors: [Theme.violet.opacity(0.07), .clear], center: .trailing, startRadius: 10, endRadius: 360)
+            RadialGradient(colors: [Theme.coral.opacity(0.09), .clear], center: .bottom, startRadius: 10, endRadius: 560)
         }
         .ignoresSafeArea()
     }
@@ -169,18 +190,69 @@ struct CardModifier: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(
+                        LinearGradient(colors: [Theme.cardFill, Theme.cardFill2],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Theme.stroke, lineWidth: 1)
+                    .strokeBorder(
+                        LinearGradient(colors: [Theme.cardHighlight, Theme.cardStroke],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 1
+                    )
             )
             .shadow(color: Theme.shadowColor, radius: 18, x: 0, y: 10)
+    }
+}
+
+/// v2.3.3：跟随主题色的柔和渐变铺底 / 光晕（目标卡、周回顾、冷静池等）
+struct TintedCardModifier: ViewModifier {
+    var tint: Color
+    var padding: CGFloat = 18
+    var strength: Double = 0.28
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(
+                        LinearGradient(colors: [Theme.cardFill, Theme.cardFill2],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .overlay(
+                        ZStack {
+                            RadialGradient(colors: [tint.opacity(strength), .clear],
+                                           center: .topTrailing, startRadius: 4, endRadius: 280)
+                            LinearGradient(colors: [tint.opacity(strength * 0.35), .clear],
+                                           startPoint: .bottomLeading, endPoint: .topTrailing)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(colors: [Theme.cardHighlight, tint.opacity(0.26)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(color: tint.opacity(0.16), radius: 16, x: 0, y: 10)
     }
 }
 
 extension View {
     func card(padding: CGFloat = 16) -> some View {
         modifier(CardModifier(padding: padding))
+    }
+
+    func tintedCard(tint: Color, padding: CGFloat = 18, strength: Double = 0.28) -> some View {
+        modifier(TintedCardModifier(tint: tint, padding: padding, strength: strength))
     }
 
     func readableWidth(_ width: CGFloat = 1120) -> some View {
@@ -216,24 +288,36 @@ struct ProgressBar: View {
 
 struct ChipButton: View {
     let title: String
+    var icon: String? = nil
     var isOn: Bool = false
     var tint: Color = Theme.mint
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.footnote.weight(.medium))
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(isOn ? tint.opacity(0.22) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(isOn ? tint.opacity(0.8) : Theme.stroke, lineWidth: 1)
-                )
-                .foregroundStyle(isOn ? tint : Theme.text.opacity(0.85))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            HStack(spacing: 5) {
+                if let icon = icon {
+                    Text(icon).font(.caption)
+                }
+                Text(title)
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(
+                LinearGradient(
+                    colors: isOn ? [tint.opacity(0.26), tint.opacity(0.10)] : [Theme.controlFill, Theme.controlFillSoft],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isOn ? tint.opacity(0.8) : Theme.stroke, lineWidth: 1)
+            )
+            .foregroundStyle(isOn ? tint : Theme.text.opacity(0.85))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(PressButtonStyle(scale: 0.96))
     }
@@ -300,6 +384,7 @@ struct StatCard: View {
     let value: String
     let caption: String
     var highlight: Bool = false
+    var tint: Color = Theme.mint
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -309,7 +394,7 @@ struct StatCard: View {
             Text(value)
                 .font(.system(size: 22, weight: .heavy, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(highlight ? Theme.gold : Theme.text)
+                .foregroundStyle(highlight ? tint : Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(caption)
@@ -319,7 +404,22 @@ struct StatCard: View {
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .card(padding: 14)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: highlight ? [tint.opacity(0.24), Theme.cardFill2] : [Theme.cardFill, Theme.cardFill2],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(highlight ? tint.opacity(0.24) : Theme.stroke, lineWidth: 1)
+        )
+        .shadow(color: Theme.shadowColor, radius: 16, x: 0, y: 8)
     }
 }
 
@@ -327,6 +427,7 @@ struct StatCard: View {
 
 struct ToastHost: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.horizontalSizeClass) private var hSize
 
     var body: some View {
         VStack {
@@ -360,7 +461,7 @@ struct ToastHost: View {
                 )
                 .shadow(color: Theme.shadowColor, radius: 14, x: 0, y: 6)
                 .padding(.horizontal, 20)
-                .padding(.bottom, 22)
+                .padding(.bottom, hSize == .regular ? 22 : 88)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .id(toast.id)
             }

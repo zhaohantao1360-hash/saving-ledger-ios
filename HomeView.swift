@@ -73,40 +73,57 @@ struct HomeView: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Text("全部目标加起来")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.subtext)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.88))
                 Text(Money.s(store.totalActiveSaved))
                     .font(.system(size: isRegular ? 34 : 30, weight: .heavy, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(Color.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .shadow(color: Color(hex: 0x022C22).opacity(0.35), radius: 6, x: 0, y: 2)
                 HStack(spacing: 8) {
                     Text("本月 " + Money.signed(store.monthNetNow))
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.bold))
                         .monospacedDigit()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background((store.monthNetNow < 0 ? Theme.out : Theme.mint).opacity(0.16), in: Capsule())
-                        .foregroundStyle(store.monthNetNow < 0 ? Theme.out : Theme.mint)
+                        .background(Color(hex: 0x032018).opacity(0.40), in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
+                        .foregroundStyle(Color.white)
                     if store.streakDays > 0 {
                         Text("🔥 连续 \(store.streakDays) 天")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.bold))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Theme.gold.opacity(0.16), in: Capsule())
-                            .foregroundStyle(Theme.gold)
+                            .background(Color(hex: 0x032018).opacity(0.40), in: Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
+                            .foregroundStyle(Color.white)
                     } else {
                         Text("\(store.activeGoals.count) 个目标")
                             .font(.caption)
-                            .foregroundStyle(Theme.subtext)
+                            .foregroundStyle(Color.white.opacity(0.86))
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .card(padding: 16)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(
+                ZStack {
+                    LinearGradient(colors: [Theme.heroA, Theme.heroB, Theme.heroC, Theme.heroD],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    RadialGradient(colors: [Color.white.opacity(0.30), .clear],
+                                   center: .topTrailing, startRadius: 4, endRadius: 150)
+                },
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Color(hex: 0x6EE7B7).opacity(0.35), lineWidth: 1)
+            )
+            .shadow(color: Theme.heroC.opacity(0.45), radius: 16, x: 0, y: 10)
             .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
@@ -117,41 +134,61 @@ struct HomeView: View {
     // MARK: Spend summary (v2.2: 本月花出 / 本周花出)
 
     private var spendCard: some View {
-        Button {
+        let budget = store.state.monthlyExpenseBudget ?? 0
+        return Button {
             router.statsSection = "expense"
             router.tab = .stats
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Text("本月花出")
-                    .font(.caption)
-                    .foregroundStyle(Theme.subtext)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.spendLabel)
                 Text(Money.s(store.monthExpenseNow))
                     .font(.system(size: 25, weight: .heavy, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.coral)
+                    .foregroundStyle(Theme.spendTotal)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
+                if budget > 0 {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.spendLabel.opacity(0.16))
+                            Capsule()
+                                .fill(LinearGradient(colors: [Color(hex: 0xFDBA74), Color(hex: 0xFB7185)],
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(3, geo.size.width * CGFloat(min(1, max(0, store.monthExpenseNow / budget)))))
+                        }
+                    }
+                    .frame(height: 5)
+                    .padding(.vertical, 2)
+                }
                 Text("本周 " + Money.s(store.weekExpenseNow))
                     .font(.caption2)
-                    .foregroundStyle(Theme.subtext)
+                    .foregroundStyle(Theme.spendLabel.opacity(0.92))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text("花钱统计 ›")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.coral)
+                    .foregroundStyle(Theme.spendLink)
                     .frame(minHeight: 22, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .card(padding: 16)
-            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(
-                LinearGradient(colors: [Theme.coral.opacity(0.12), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
+                ZStack {
+                    LinearGradient(colors: [Theme.spendBgTop, Theme.spendBgMid, Theme.spendBgBottom],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    RadialGradient(colors: [Theme.coral.opacity(0.16), .clear],
+                                   center: .topTrailing, startRadius: 4, endRadius: 140)
+                },
                 in: RoundedRectangle(cornerRadius: 22, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Theme.coral.opacity(0.22), lineWidth: 1)
+                    .strokeBorder(Theme.coral.opacity(0.28), lineWidth: 1)
             )
+            .shadow(color: Theme.coral.opacity(0.22), radius: 14, x: 0, y: 8)
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(PressButtonStyle(scale: 0.985))
@@ -164,24 +201,41 @@ struct HomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(store.activeGoals) { g in
+                    let acc = GoalMeta.accent(g.accent)
+                    let selected = store.currentGoal?.id == g.id
                     Button {
                         store.switchActiveGoal(g.id)
                     } label: {
                         HStack(spacing: 6) {
                             Text(g.emoji)
+                                .font(.system(size: 14))
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    LinearGradient(colors: [acc.tint(0.32), acc.tint(0.10)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .stroke(acc.tint(0.28), lineWidth: 1)
+                                )
                             Text(g.name)
                                 .font(.footnote.weight(.medium))
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.leading, 5)
+                        .padding(.trailing, 12)
                         .frame(minHeight: 44)
-                        .background((store.currentGoal?.id == g.id ? Theme.mint.opacity(0.20) : Theme.controlFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(store.currentGoal?.id == g.id ? Theme.mint.opacity(0.75) : Theme.stroke, lineWidth: 1)
+                        .background(
+                            LinearGradient(
+                                colors: selected ? [acc.tint(0.22), acc.tint(0.07)] : [Theme.controlFill, Theme.controlFillSoft],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            ),
+                            in: Capsule()
                         )
-                        .foregroundStyle(store.currentGoal?.id == g.id ? Theme.mint : Theme.text.opacity(0.85))
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(Capsule().stroke(selected ? acc.tint(0.5) : Theme.stroke, lineWidth: 1))
+                        .foregroundStyle(selected ? Theme.text : Theme.text.opacity(0.85))
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(PressButtonStyle(scale: 0.96))
                 }
@@ -190,15 +244,12 @@ struct HomeView: View {
                 } label: {
                     Text("＋ 新目标")
                         .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .frame(minHeight: 44)
-                        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(Theme.stroke, lineWidth: 1)
-                        )
+                        .background(Theme.controlFillSoft, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
                         .foregroundStyle(Theme.subtext)
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(PressButtonStyle(scale: 0.96))
             }
@@ -298,15 +349,7 @@ struct GoalCardView: View {
             }
             actionRow
         }
-        .card()
-        .background(
-            LinearGradient(colors: [accent.tint(0.16), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(accent.tint(isResting ? 0.12 : 0.24), lineWidth: 1)
-        )
+        .tintedCard(tint: accent.color, padding: 18, strength: isResting ? 0.10 : 0.28)
         .saturation(isResting ? 0.72 : 1.0)
         .animation(.easeInOut(duration: 0.3), value: isResting)
         .sheet(isPresented: $showEditor) {
@@ -326,10 +369,22 @@ struct GoalCardView: View {
         let status = store.rhythmStatus(for: goal)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
-                Text(goal.emoji).font(.system(size: 24))
+                Text(goal.emoji)
+                    .font(.system(size: 19))
+                    .frame(width: 36, height: 36)
+                    .background(
+                        LinearGradient(colors: [accent.tint(0.30), accent.tint(0.10)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(accent.tint(0.30), lineWidth: 1)
+                    )
+                    .shadow(color: accent.tint(0.25), radius: 8, x: 0, y: 4)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(goal.name)
-                        .font(.headline)
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                     Text(deadlineText)
@@ -709,6 +764,7 @@ struct RecordFormCard: View {
             FlowLayout(spacing: 8) {
                 ForEach(LedgerCats.forType(store.recordMode), id: \.self) { cat in
                     ChipButton(title: cat,
+                               icon: LedgerCats.icon(cat),
                                isOn: store.draft.category == cat,
                                tint: store.recordMode == "out" ? Theme.out : Theme.mint) {
                         store.draft.category = cat
@@ -886,18 +942,27 @@ struct RecordFormCard: View {
     }
 
     private var savingsSubmitButton: some View {
-        Button {
+        let isOut = store.recordMode == "out"
+        return Button {
             focused = nil
             _ = store.submitRecordForm()
         } label: {
             Text(savingsSubmitLabel)
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(store.recordMode == "out" ? Theme.out : Theme.mint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(
+                    LinearGradient(
+                        colors: isOut ? [Color(hex: 0xF59E0B), Color(hex: 0xFB923C), Color(hex: 0xF97316)]
+                                      : [Color(hex: 0x0EA5A0), Color(hex: 0x10B981), Color(hex: 0x34D399)],
+                        startPoint: .leading, endPoint: .trailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .shadow(color: (isOut ? Theme.out : Theme.mint).opacity(0.45), radius: 14, x: 0, y: 8)
                 .foregroundStyle(Theme.onAccent)
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(PressButtonStyle(scale: 0.98))
+        .buttonStyle(PressButtonStyle(scale: 0.97))
     }
 
     // MARK: Expense form (花钱)
@@ -932,7 +997,10 @@ struct RecordFormCard: View {
             Text("分类").font(.caption).foregroundStyle(Theme.subtext)
             FlowLayout(spacing: 8) {
                 ForEach(LedgerExpenseCats.categories, id: \.self) { cat in
-                    ChipButton(title: cat, isOn: store.expenseDraft.category == cat, tint: Theme.coral) {
+                    ChipButton(title: cat,
+                               icon: LedgerExpenseCats.icon(cat),
+                               isOn: store.expenseDraft.category == cat,
+                               tint: Theme.coral) {
                         store.expenseDraft.category = cat
                         store.expenseDraft.necessity = LedgerExpenseCats.defaultNecessity(cat)
                     }
@@ -1016,11 +1084,16 @@ struct RecordFormCard: View {
             Text(expenseSubmitLabel)
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Theme.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(
+                    LinearGradient(colors: [Color(hex: 0xFB923C), Color(hex: 0xFB7185)],
+                                   startPoint: .leading, endPoint: .trailing),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .shadow(color: Theme.coral.opacity(0.45), radius: 14, x: 0, y: 8)
                 .foregroundStyle(Theme.onCoralAccent)
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(PressButtonStyle(scale: 0.98))
+        .buttonStyle(PressButtonStyle(scale: 0.97))
     }
 }
 
@@ -1190,9 +1263,14 @@ struct LedgerCardView: View {
         HStack(spacing: 10) {
             Text(r.isOut ? "−" : "＋")
                 .font(.subheadline.weight(.bold))
-                .frame(width: 28, height: 28)
-                .background((r.isOut ? Theme.out : Theme.mint).opacity(0.15), in: Circle())
-                .foregroundStyle(r.isOut ? Theme.out : Theme.mint)
+                .frame(width: 34, height: 34)
+                .background(
+                    LinearGradient(colors: r.isOut ? [Color(hex: 0xFDBA74), Color(hex: 0xF97316)] : [Color(hex: 0x34D399), Color(hex: 0x059669)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                )
+                .foregroundStyle(r.isOut ? Color(hex: 0x2A1204) : Color(hex: 0x021A13))
+                .shadow(color: (r.isOut ? Theme.out : Theme.mint).opacity(0.30), radius: 6, x: 0, y: 3)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.note.trimmingCharacters(in: .whitespaces).isEmpty ? r.category : r.note)
                     .font(.footnote.weight(.medium))
@@ -1209,8 +1287,13 @@ struct LedgerCardView: View {
                 .monospacedDigit()
                 .foregroundStyle(r.isOut ? Theme.out : Theme.mint)
         }
+        .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .frame(minHeight: 44)
+        .background(
+            LinearGradient(colors: [Theme.controlFill, Theme.controlFillSoft], startPoint: .top, endPoint: .bottom),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
         .contentShape(Rectangle())
     }
 }

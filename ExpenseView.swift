@@ -536,7 +536,7 @@ struct ExpenseStatsView: View {
             }
             .buttonStyle(.plain)
         }
-        .card(padding: 14)
+        .tintedCard(tint: Theme.coral, padding: 14, strength: 0.22)
     }
 
     // MARK: Chart
@@ -746,11 +746,7 @@ struct ExpenseStatsView: View {
                 }
             }
         }
-        .card()
-        .background(
-            LinearGradient(colors: [Theme.coral.opacity(0.10), Color.clear], startPoint: .topTrailing, endPoint: .bottomLeading),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-        )
+        .tintedCard(tint: Theme.coral, padding: 18, strength: 0.20)
     }
 
     private func analysisBlock(title: String, tint: Color, amount: Double, pct: Double, description: String) -> some View {
@@ -976,12 +972,16 @@ struct ExpenseStatsView: View {
     private func expenseRow(_ e: Expense) -> some View {
         HStack(spacing: 10) {
             Text(LedgerExpenseCats.icon(e.category))
-                .font(.system(size: 14, weight: .bold))
-                .frame(width: 30, height: 30)
-                .background(Theme.coral.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .font(.system(size: 15, weight: .bold))
+                .frame(width: 34, height: 34)
+                .background(
+                    LinearGradient(colors: [Color(lightHex: 0xFFE4CE, darkHex: 0x4A2A1A), Color(lightHex: 0xFFD9DC, darkHex: 0x3A2030)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(Theme.coral.opacity(0.22), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(Theme.coral.opacity(0.24), lineWidth: 1)
                 )
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {

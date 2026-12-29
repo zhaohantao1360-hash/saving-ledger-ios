@@ -144,19 +144,95 @@ struct CompactRootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack { HomeView() }
+            NavigationStack { HomeView().toolbar(.hidden, for: .tabBar) }
                 .tabItem { Label(AppTab.home.title, systemImage: AppTab.home.icon) }
                 .tag(AppTab.home)
-            NavigationStack { StatsView() }
+            NavigationStack { StatsView().toolbar(.hidden, for: .tabBar) }
                 .tabItem { Label(AppTab.stats.title, systemImage: AppTab.stats.icon) }
                 .tag(AppTab.stats)
-            NavigationStack { ChallengeView() }
+            NavigationStack { ChallengeView().toolbar(.hidden, for: .tabBar) }
                 .tabItem { Label(AppTab.challenge.title, systemImage: AppTab.challenge.icon) }
                 .tag(AppTab.challenge)
-            NavigationStack { SettingsView() }
+            NavigationStack { SettingsView().toolbar(.hidden, for: .tabBar) }
                 .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.icon) }
                 .tag(AppTab.settings)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            FloatingTabBar(selection: $tab)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
+        }
+    }
+}
+
+// MARK: - v2.3.3 Floating frosted glass capsule tab bar (iPhone)
+
+struct FloatingTabBar: View {
+    @Binding var tab: AppTab
+
+    private func tint(_ t: AppTab) -> Color {
+        switch t {
+        case .home: return Theme.mint
+        case .stats: return Theme.sky
+        case .challenge: return Theme.gold
+        case .settings: return Theme.violet
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(AppTab.allCases) { t in
+                let on = tab == t
+                let c = tint(t)
+                Button {
+                    Haptics.selection()
+                    tab = t
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: t.icon)
+                            .font(.system(size: 18, weight: .semibold))
+                        Text(t.title)
+                            .font(.system(size: 10.5, weight: on ? .bold : .medium))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .foregroundStyle(on ? c : Theme.subtext)
+                    .background(
+                        LinearGradient(
+                            colors: on ? [c.opacity(0.26), c.opacity(0.12)] : [Color.clear, Color.clear],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(on ? c.opacity(0.35) : Color.clear, lineWidth: 1)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(PressButtonStyle(scale: 0.96))
+                .accessibilityLabel(t.title)
+                .accessibilityAddTraits(on ? AccessibilityTraits.isSelected : AccessibilityTraits())
+            }
+        }
+        .padding(6)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color(lightHex: 0xFFFFFF, darkHex: 0x111827, opacity: 0.55))
+            }
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.40), Theme.cardStroke],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                )
+        )
+        .shadow(color: Theme.shadowColor, radius: 18, x: 0, y: 8)
     }
 }
 
@@ -203,7 +279,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2.3.2 · iPhone + iPad 通用")
+                Text("v2.3.3 · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }

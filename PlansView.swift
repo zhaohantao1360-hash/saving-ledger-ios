@@ -78,11 +78,7 @@ struct DuePlansCard: View {
                     )
                 }
             }
-            .card()
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(Theme.gold.opacity(0.32), lineWidth: 1)
-            )
+            .tintedCard(tint: Theme.gold, padding: 18, strength: 0.22)
         }
     }
 
@@ -104,7 +100,9 @@ struct QuickToolsRow: View {
                        title: "定投计划",
                        subtitle: store.state.recurringPlans.isEmpty ? "还没设置" : "\(store.state.recurringPlans.count) 个计划",
                        badge: store.duePlans.isEmpty ? nil : "\(store.duePlans.count) 待确认",
-                       badgeGold: true) {
+                       badgeTint: Theme.gold,
+                       bg: [Theme.amberCardTop, Theme.amberCardBottom],
+                       iconBg: [Color(hex: 0xFDE68A), Color(hex: 0xF59E0B)]) {
                 router.challengeSection = .plans
                 router.tab = .challenge
             }
@@ -112,50 +110,65 @@ struct QuickToolsRow: View {
                        title: "冷静池",
                        subtitle: store.activeCooldownItems.isEmpty ? "想买先放一放" : "\(store.activeCooldownItems.count) 件冷却中",
                        badge: store.activeCooldownItems.isEmpty ? nil : "\(store.activeCooldownItems.count) 件",
-                       badgeGold: false) {
+                       badgeTint: Theme.sky,
+                       bg: [Theme.iceCardTop, Theme.iceCardBottom],
+                       iconBg: [Color(hex: 0xBFDBFE), Color(hex: 0x38BDF8)]) {
                 router.challengeSection = .cooldown
                 router.tab = .challenge
             }
         }
     }
 
-    private func toolButton(icon: String, title: String, subtitle: String, badge: String?, badgeGold: Bool, action: @escaping () -> Void) -> some View {
+    private func toolButton(icon: String, title: String, subtitle: String, badge: String?, badgeTint: Color, bg: [Color], iconBg: [Color], action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(icon + " " + title)
-                        .font(.footnote.weight(.semibold))
+                Text(icon)
+                    .font(.system(size: 15))
+                    .frame(width: 30, height: 30)
+                    .background(
+                        LinearGradient(colors: iconBg, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.footnote.weight(.bold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                     Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(Theme.subtext)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 if let badge = badge {
                     Text(badge)
                         .font(.caption2.weight(.bold))
                         .lineLimit(1)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
-                        .background((badgeGold ? Theme.gold : Theme.mint).opacity(0.16), in: Capsule())
+                        .background(badgeTint.opacity(0.16), in: Capsule())
                         .overlay(
-                            Capsule().stroke((badgeGold ? Theme.gold : Theme.mint).opacity(0.35), lineWidth: 1)
+                            Capsule().stroke(badgeTint.opacity(0.35), lineWidth: 1)
                         )
-                        .foregroundStyle(badgeGold ? Theme.gold : Theme.mint)
+                        .foregroundStyle(badgeTint)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Theme.stroke, lineWidth: 1)
+            .background(
+                LinearGradient(colors: bg, startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(badgeTint.opacity(0.28), lineWidth: 1)
+            )
+            .shadow(color: badgeTint.opacity(0.14), radius: 10, x: 0, y: 5)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(scale: 0.98))
     }
 }
 
