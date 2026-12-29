@@ -61,8 +61,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhaohantao.savingledger
         PRODUCT_NAME: SavingLedger
         INFOPLIST_FILE: Info.plist
-        MARKETING_VERSION: "2.4.0"
-        CURRENT_PROJECT_VERSION: "11"
+        MARKETING_VERSION: "2.4.1"
+        CURRENT_PROJECT_VERSION: "12"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
@@ -89,8 +89,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhaohantao.savingledger.widget
         PRODUCT_NAME: SavingLedgerWidget
         INFOPLIST_FILE: SavingLedgerWidget/Info.plist
-        MARKETING_VERSION: "2.4.0"
-        CURRENT_PROJECT_VERSION: "11"
+        MARKETING_VERSION: "2.4.1"
+        CURRENT_PROJECT_VERSION: "12"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_ALLOWED: NO

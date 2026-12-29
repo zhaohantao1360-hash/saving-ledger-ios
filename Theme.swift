@@ -93,6 +93,8 @@ enum Theme {
     static let controlFillSoft = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.035, darkAlpha: 0.035)
     static let controlFillStrong = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.10)
     static let insetFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.045, darkAlpha: 0.20)
+    // v2.4.1：目标卡 4 格指标条改用清亮的微透白玻璃底（白天微透白 / 夜间极淡白）
+    static let metricStripFill = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.55, darkAlpha: 0.06)
     static let inputFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
     static let selectionRing = dyn(0x0F172A, 0xFFFFFF)
     static let toastBg = dyn(0xFFFFFF, 0x0A1C15, lightAlpha: 0.98, darkAlpha: 0.96)
@@ -285,6 +287,7 @@ struct LedgerGlassPanelModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
+            // v2.4.1：系统原生液态玻璃自带高光 / 折射边缘，不再叠加任何手写描边（避免双层边框发脏）
             content.glassEffect(glassValue, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {
             legacyBody(content)
@@ -402,6 +405,7 @@ struct TintedCardModifier: ViewModifier {
             .frame(maxWidth: .infinity, alignment: .leading)
         Group {
             if #available(iOS 26.0, *) {
+                // v2.4.1：只保留原生 .glassEffect 的 tint 玻璃面板，不再叠加任何 .overlay 描边
                 base.glassEffect(.regular.tint(tint.opacity(min(0.32, strength * 0.75))),
                                  in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             } else {

@@ -11,6 +11,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
+                homeTitle
                 if !store.duePlans.isEmpty {
                     DuePlansCard()
                 }
@@ -54,14 +55,28 @@ struct HomeView: View {
             }
             .frame(maxWidth: 1120)
             .frame(maxWidth: .infinity)
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(BackgroundView())
-        .navigationTitle("总览")
+        // v2.4.1：隐藏系统大标题导航栏，把「总览」放进滚动内容顶部，收紧上方留白（仍遵守顶部安全区，不贴撞灵动岛）
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showNewGoal) {
             GoalEditorView(goal: nil)
         }
+    }
+
+    // MARK: Title (v2.4.1)
+
+    private var homeTitle: some View {
+        Text("总览")
+            .font(.system(.largeTitle, design: .default, weight: .bold))
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 
     // MARK: Hero
@@ -118,10 +133,16 @@ struct HomeView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color(hex: 0x6EE7B7).opacity(0.35), lineWidth: 1)
-            )
+            .overlay {
+                // v2.4.1：iOS 26+ 换成极克制的白色柔高光边，去掉原本生硬的彩色描边
+                if #available(iOS 26.0, *) {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                } else {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color(hex: 0x6EE7B7).opacity(0.35), lineWidth: 1)
+                }
+            }
             // v2.3.5：全屏只保留 Hero 主卡这一处轻阴影
             .shadow(color: Theme.heroC.opacity(0.26), radius: 6, x: 0, y: 3)
             .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
@@ -183,10 +204,16 @@ struct HomeView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Theme.coral.opacity(0.42), lineWidth: 1)
-            )
+            .overlay {
+                // v2.4.1：iOS 26+ 换成极克制的白色柔高光边，去掉原本偏暗的珊瑚色描边
+                if #available(iOS 26.0, *) {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                } else {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Theme.coral.opacity(0.42), lineWidth: 1)
+                }
+            }
             // v2.3.5：去掉滚动列表里的离屏阴影，改用高对比描边衬出立体感
             .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -310,9 +337,9 @@ struct GoalCardView: View {
         guard !goal.deadline.isEmpty else { return "还没设目标日期" }
         let ds = goal.deadline.replacingOccurrences(of: "-", with: "/")
         guard let left = leftDays else { return "目标 " + ds }
-        if left > 0 { return "目标 \(ds) · 还剩 \(left) 天" }
-        if left == 0 { return "目标日期就是今天" }
-        return "目标 \(ds) · 已过期 \(abs(left)) 天"
+        if left > 0 { return "\(ds) · \(left) 天" }
+        if left == 0 { return "\(ds) · 今天" }
+        return "\(ds) · 已过期 \(abs(left)) 天"
     }
 
     private var perDayText: String { pace(1) }
@@ -362,7 +389,7 @@ struct GoalCardView: View {
     private var goalMetaColumn: some View {
         let status = store.rhythmStatus(for: goal)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(goal.emoji)
                     .font(.system(size: 19))
                     .frame(width: 36, height: 36)
@@ -383,16 +410,17 @@ struct GoalCardView: View {
                     Text(deadlineText)
                         .font(.caption)
                         .foregroundStyle(Theme.subtext)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 Spacer(minLength: 2)
                 Button {
                     showEditor = true
                 } label: {
                     Text("编辑")
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 10)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
                         .foregroundStyle(Theme.text)
                         .ledgerGlassChip(shape: .capsule)
                         .contentShape(Capsule())
@@ -446,7 +474,7 @@ struct GoalCardView: View {
         }
         .padding(.vertical, 9)
         .padding(.horizontal, 2)
-        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.metricStripFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var metricDivider: some View {

@@ -601,8 +601,11 @@ struct GoalRingView: View {
             let cx = size / 2
             let cy = size / 2
             ZStack {
+                // v2.4.1：圆环本体按 r = size/2 - 8 内缩 8pt，与外圈刻度点、光晕共用同一半径；
+                // 之前 Circle 直接铺满 138pt，外半圈描边和起点圆帽都被 frame 边界裁掉
                 Circle()
                     .stroke(Theme.ringTrack, lineWidth: 11)
+                    .padding(8)
                 Circle()
                     .trim(from: 0, to: CGFloat(max(pct, 0.0001)))
                     .stroke(
@@ -615,6 +618,7 @@ struct GoalRingView: View {
                         style: StrokeStyle(lineWidth: 11, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
+                    .padding(8)
                     // v2.3.5：去掉进度弧的离屏阴影；发光端点的光晕由 haloDot 承担
                 ForEach([25, 50, 75, 100], id: \.self) { m in
                     tickDot(m, r: r, cx: cx, cy: cy)
@@ -625,8 +629,10 @@ struct GoalRingView: View {
                 }
             }
             .frame(width: size, height: size)
-            // v2.3.5：纯装饰圆环整体栅格化成一张小纹理（仅 138pt），不包文字，中心数字保持矢量清晰
+            // v2.4.1：画布四周各多留 8pt（138 → 154）再栅格化，给 0% 起点圆帽 / 光晕 / 端点留足余量，不再被裁切
+            .padding(8)
             .drawingGroup(opaque: false)
+            .frame(width: size, height: size)
         }
         .frame(width: 138, height: 138)
         .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)

@@ -1,6 +1,16 @@
-# 存钱小账本（iOS / iPadOS v2.4.0）
+# 存钱小账本（iOS / iPadOS v2.4.1）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.1 新增（真机截图玻璃精修）
+
+按 iPhone 真机截图（iOS 27.3.1）做的 4 处视觉精修，功能与数据格式不变：
+
+- **玻璃卡片去掉多余描边**：`LedgerGlassPanelModifier`、`CardModifier`、`TintedCardModifier`、`StatCard` 等走 `.glassEffect()` 的卡片不再叠加任何手写 `.overlay(...stroke...)` 描边，让原生液态玻璃的高光 / 折射边缘单独呈现；「全部目标加起来」翡翠 Hero 与「本月花出」桃橙卡在 iOS 26+ 也去掉原本的彩色硬描边，改为极克制的 `Color.white.opacity(0.28)` 柔高光边（低版本回退保留原样）。
+- **目标圆环修复裁切 + 指标条提亮**：`GoalRingView` 的轨道圆与进度圆按 `r = size/2 - 8` 内缩 8pt，与 25/50/75/100 刻度点、光晕端点同心；圆环 ZStack 四周各留 8pt（栅格画布 138 → 154pt）再 `.drawingGroup()`，0% 时正上方（12 点）的进度起点圆帽不再被 half-cut；圆环下方 4 格指标条（每天 / 每周 / 每月 / 预计达成）底改为 `Theme.metricStripFill`（白天 `white 0.55`、夜间 `white 0.06`）清亮微透白玻璃感。
+- **目标卡排版精简**：日期一行显示为 `2027/12/31 · 367 天`（`.lineLimit(1)` + `.minimumScaleFactor(0.85)`）；「编辑」按钮改为 13pt semibold、横向 12、最小高 36 的紧凑胶囊。
+- **首屏上方留白收紧**：`HomeView` 隐藏系统大标题导航栏（`.toolbar(.hidden, for: .navigationBar)`），把「总览」大标题放进 ScrollView 内容顶部（`.largeTitle.bold`，仍遵守顶部安全区，不贴撞灵动岛 / 刘海），首屏可多露出下方卡片。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.1`、`CURRENT_PROJECT_VERSION = 12`；`Store.appVersionText` 兜底、「我的 → 关于」说明与 `README` 同步更新；自动发布 Release `v2.4.1`。网页端无需改动。
 
 ## v2.4.0 新增（原生 Liquid Glass 液态玻璃版）
 
@@ -124,7 +134,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.1`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -135,4 +145,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.0 (11)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.1 (12)。
