@@ -40,7 +40,7 @@ jobs:
             swift --version
             echo
             echo "== App version (project.yml) =="
-            grep -m2 -E 'MARKETING_VERSION|CURRENT_PROJECT_VERSION' project.yml
+            grep -E '^[[:space:]]+(MARKETING_VERSION|CURRENT_PROJECT_VERSION):' project.yml | head -4
           } 2>&1 | tee sim-artifacts/env.log
 
       - name: Swift unit tests (macOS CLI)
@@ -61,7 +61,27 @@ jobs:
         run: |
           set -o pipefail
           {
-            echo "== Standalone compile/typecheck: Models.swift + Expense.swift (Foundation only) =="
+            echo "== Standalone compile/typecheck: Models.swift + Expense.swift + GoalMeta stub (Foundation only) =="
+          cat > /tmp/GoalMetaStub.swift <<'STUB'
+          // Minimal stand-in for Rhythm.swift's GoalMeta (Rhythm.swift imports UIKit, so it cannot build on macOS CLI).
+          enum GoalMeta {
+              static let rhythmKeys = ["weekly", "payday", "flexible"]
+              static let statusKeys = ["active", "paused", "completed"]
+              static let accentKeys = ["mint", "sky", "amber", "violet", "coral"]
+              static func normalizeRhythm(_ s: String?) -> String {
+                  if let s = s, rhythmKeys.contains(s) { return s }
+                  return "flexible"
+              }
+              static func normalizeStatus(_ s: String?) -> String {
+                  if let s = s, statusKeys.contains(s) { return s }
+                  return "active"
+              }
+              static func normalizeAccent(_ s: String?) -> String {
+                  if let s = s, accentKeys.contains(s) { return s }
+                  return "mint"
+              }
+          }
+          STUB
           cat > /tmp/extra-cli-test.swift <<'SWIFT'
           import Foundation
 
@@ -94,7 +114,7 @@ jobs:
               }
           }
           SWIFT
-          swiftc Models.swift Expense.swift /tmp/extra-cli-test.swift -o /tmp/extra-cli-test
+          swiftc Models.swift Expense.swift /tmp/GoalMetaStub.swift /tmp/extra-cli-test.swift -o /tmp/extra-cli-test
           /tmp/extra-cli-test
           echo "extra-cli-checks: PASS"
           } 2>&1 | tee sim-artifacts/extra-cli-tests.log
@@ -150,6 +170,14 @@ jobs:
           UDID=$(python3 /tmp/pick_sim.py)
           [ -n "$UDID" ]
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          # iOS 26 Simulator 用 simctl openurl 打开自定义 scheme 会弹「Open in 存钱?」确认框；
+          # 预先在模拟器的 LaunchServices schemeapproval 里写入对该 scheme 的批准，再重启让 LaunchServices 读取。
+          xcrun simctl spawn "$UDID" defaults write com.apple.launchservices.schemeapproval "com.apple.CoreSimulator.CoreSimulatorBridge-->savingledger" -string com.zhaohantao.savingledger || true
+          xcrun simctl spawn "$UDID" defaults read com.apple.launchservices.schemeapproval 2>&1 || true
+          xcrun simctl shutdown "$UDID" || true
+          sleep 3
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           cat > /tmp/describe_sim.py <<'PY'
@@ -223,6 +251,8 @@ jobs:
           set -u
           LOG=sim-artifacts/deeplink.log
           : > "$LOG"
+          echo "== Scheme approval store ==" | tee -a "$LOG"
+          xcrun simctl spawn "$UDID" defaults read com.apple.launchservices.schemeapproval 2>&1 | tee -a "$LOG" || true
           open_route() {
             label="$1"; url="$2"; out="$3"; wait_s="${4:-2}"
             echo "== $label : $url -> $out ==" | tee -a "$LOG"
