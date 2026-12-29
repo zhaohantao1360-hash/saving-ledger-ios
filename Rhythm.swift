@@ -81,14 +81,29 @@ enum GoalMeta {
 
 @MainActor
 enum Haptics {
+    // v2.3.4：复用同一批反馈发生器，不再每次点击都 new 一个新的再销毁
+    private static let impactLight = UIImpactFeedbackGenerator(style: .light)
+    private static let impactMedium = UIImpactFeedbackGenerator(style: .medium)
+    private static let impactHeavy = UIImpactFeedbackGenerator(style: .heavy)
+    private static let impactSoft = UIImpactFeedbackGenerator(style: .soft)
+    private static let impactRigid = UIImpactFeedbackGenerator(style: .rigid)
+    private static let notificationGen = UINotificationFeedbackGenerator()
+    private static let selectionGen = UISelectionFeedbackGenerator()
+
     static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
-        UIImpactFeedbackGenerator(style: style).impactOccurred()
+        switch style {
+        case .medium: impactMedium.impactOccurred()
+        case .heavy: impactHeavy.impactOccurred()
+        case .soft: impactSoft.impactOccurred()
+        case .rigid: impactRigid.impactOccurred()
+        default: impactLight.impactOccurred()
+        }
     }
     static func notify(_ type: UINotificationFeedbackGenerator.FeedbackType) {
-        UINotificationFeedbackGenerator().notificationOccurred(type)
+        notificationGen.notificationOccurred(type)
     }
     static func selection() {
-        UISelectionFeedbackGenerator().selectionChanged()
+        selectionGen.selectionChanged()
     }
 }
 

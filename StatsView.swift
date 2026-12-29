@@ -32,7 +32,7 @@ struct StatsView: View {
     // MARK: Data
 
     private var monthPoints: [MonthPoint] {
-        let cal = Calendar(identifier: .gregorian)
+        let cal = DayDate.calendar
         let now = Date()
         let comps = cal.dateComponents([.year, .month], from: now)
         let baseYear = comps.year ?? 2026
@@ -223,7 +223,9 @@ struct StatsView: View {
     }
 
     private var barCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let pts = monthPoints
+        let hasData = pts.contains { $0.dep > 0 || $0.net != 0 }
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("近 6 个月").font(.headline).foregroundStyle(Theme.text)
                 Spacer()
@@ -232,8 +234,8 @@ struct StatsView: View {
                     legendDot(Theme.gold, "净存入")
                 }
             }
-            if hasBarData {
-                MonthlyBarChartView(points: monthPoints)
+            if hasData {
+                MonthlyBarChartView(points: pts)
             } else {
                 Text("记下第一笔，这里就会长出柱子。")
                     .font(.footnote)
@@ -246,7 +248,8 @@ struct StatsView: View {
     }
 
     private var cumCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let pts = cumPoints
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("累计存钱曲线").font(.headline).foregroundStyle(Theme.text)
                 Spacer()
@@ -255,27 +258,30 @@ struct StatsView: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.mint)
             }
-            if cumPoints.isEmpty {
+            if pts.isEmpty {
                 Text("还没有数据。")
                     .font(.footnote)
                     .foregroundStyle(Theme.subtext)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 70)
             } else {
-                CumulativeChartView(points: cumPoints)
+                CumulativeChartView(points: pts)
             }
         }
         .card()
     }
 
     private var categoryCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let rows = categoryRows
+        let tIn = totalIn
+        let tOut = totalOut
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("钱从哪来").font(.headline).foregroundStyle(Theme.text)
                 Spacer()
                 Text("分类构成").font(.caption2).foregroundStyle(Theme.subtext)
             }
-            CategoryBreakdownView(rows: categoryRows, totalIn: totalIn, totalOut: totalOut)
+            CategoryBreakdownView(rows: rows, totalIn: tIn, totalOut: tOut)
         }
         .card()
     }
@@ -414,7 +420,7 @@ struct CumulativeChartView: View {
     }
 
     private func shortDayLabel(_ d: Date) -> String {
-        let comps = Calendar(identifier: .gregorian).dateComponents([.month, .day], from: d)
+        let comps = DayDate.calendar.dateComponents([.month, .day], from: d)
         return "\(comps.month ?? 0)/\(comps.day ?? 0)"
     }
 }

@@ -80,6 +80,9 @@ struct ContentView: View {
             if phase == .active {
                 store.endExpiredPauses()
                 store.syncWidgetSnapshot()
+            } else if phase == .background || phase == .inactive {
+                // v2.3.4：进后台前立刻把去抖中的账本落盘
+                store.flushPendingSync()
             }
         }
         .onChange(of: themeSetting) { _ in
@@ -166,10 +169,13 @@ struct CompactRootView: View {
     }
 }
 
-// MARK: - v2.3.3 Floating frosted glass capsule tab bar (iPhone)
+// MARK: - v2.3.4 Floating capsule tab bar (iPhone)
+// 去掉实时 .ultraThinMaterial 模糊与大阴影：改用高不透明度渐变底 + 轻阴影，
+// 选中胶囊用 matchedGeometryEffect 做干脆的弹簧滑块，点击零延迟切换。
 
 struct FloatingTabBar: View {
     @Binding var tab: AppTab
+    @Namespace private var pillNS
 
     private func tint(_ t: AppTab) -> Color {
         switch t {
@@ -186,8 +192,11 @@ struct FloatingTabBar: View {
                 let on = tab == t
                 let c = tint(t)
                 Button {
+                    guard tab != t else { return }
                     Haptics.selection()
-                    tab = t
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                        tab = t
+                    }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon)
@@ -198,31 +207,39 @@ struct FloatingTabBar: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .foregroundStyle(on ? c : Theme.subtext)
                     .background(
-                        LinearGradient(
-                            colors: on ? [c.opacity(0.26), c.opacity(0.12)] : [Color.clear, Color.clear],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        ),
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(on ? c.opacity(0.35) : Color.clear, lineWidth: 1)
+                        ZStack {
+                            if on {
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [c.opacity(0.26), c.opacity(0.12)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .stroke(c.opacity(0.35), lineWidth: 1)
+                                    )
+                                    .matchedGeometryEffect(id: "floatingTabPill", in: pillNS)
+                            }
+                        }
                     )
                     .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
-                .buttonStyle(PressButtonStyle(scale: 0.96))
+                .buttonStyle(.plain)
                 .accessibilityLabel(t.title)
                 .accessibilityAddTraits(on ? AccessibilityTraits.isSelected : AccessibilityTraits())
             }
         }
         .padding(6)
         .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(Color(lightHex: 0xFFFFFF, darkHex: 0x111827, opacity: 0.55))
-            }
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Theme.tabBarTop.opacity(0.97), Theme.tabBarBottom.opacity(0.96)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -232,7 +249,7 @@ struct FloatingTabBar: View {
                     lineWidth: 1
                 )
         )
-        .shadow(color: Theme.shadowColor, radius: 18, x: 0, y: 8)
+        .shadow(color: Theme.shadowColor, radius: 8, x: 0, y: 3)
     }
 }
 
@@ -279,7 +296,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2.3.3 · iPhone + iPad 通用")
+                Text("v2.3.4 · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }

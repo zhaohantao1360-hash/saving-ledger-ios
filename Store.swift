@@ -18,7 +18,7 @@ enum ImportError: Error {
 @MainActor
 final class Store: ObservableObject {
     @Published var state: LedgerStateV2 {
-        didSet { persist() }
+        didSet { schedulePersist() }   // v2.3.4：去抖后异步落盘，不再每次修改都同步编码写盘
     }
     @Published var draft: RecordDraft = RecordDraft()
     @Published var recordMode: String = "in"   // "in" | "out" | "expense" (v2.2)
@@ -36,6 +36,12 @@ final class Store: ObservableObject {
     private var toastAction: (() -> Void)?
     private var toastTask: Task<Void, Never>?
     private var celebrationTask: Task<Void, Never>?
+
+    // v2.3.4：落盘 / 小组件快照调度（主线程只管改状态，编码与写盘挪到串行后台队列）
+    static let ioQueue = DispatchQueue(label: "com.zhaohantao.savingledger.io", qos: .utility)
+    private var persistTask: Task<Void, Never>?
+    private var pendingState: LedgerStateV2?
+    var widgetReloadTask: Task<Void, Never>?
 
     // Storage keys. v1 key is kept untouched after migration as a safety net.
     static let v2Key = "saving-ledger-v2"
@@ -75,7 +81,7 @@ final class Store: ObservableObject {
         if loaded == nil { needsSave = true }
         state = st
         draft = RecordDraft(goalId: st.activeGoalId)
-        if needsSave { persist() }
+        if needsSave { Store.writeState(st) }
         endExpiredPauses()
     }
 
@@ -101,11 +107,41 @@ final class Store: ObservableObject {
         if changed { state = s }
     }
 
-    private func persist() {
-        if let data = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(data, forKey: Store.v2Key)
+    // MARK: - Persistence (v2.3.4: debounced + async)
+
+    /// 连续修改时（如连点挑战格、切目标、记多笔）合并 200ms 内的写盘，主线程不再同步 JSONEncoder。
+    private func schedulePersist() {
+        pendingState = state
+        persistTask?.cancel()
+        persistTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.flushPendingSync()
         }
-        // v2.3.2：每次账本状态变化顺手写一份小组件快照并通知 WidgetKit 刷新
+    }
+
+    /// 立刻把待写状态写回 UserDefaults（进后台 / 即将被挂起时调用，保证不丢数据）。
+    func flushPendingSync() {
+        persistTask?.cancel()
+        persistTask = nil
+        guard let snapshot = pendingState else { return }
+        pendingState = nil
+        Store.writeState(snapshot)
+        syncWidgetSnapshot(immediate: true)
+    }
+
+    nonisolated static func writeState(_ snapshot: LedgerStateV2) {
+        if let data = try? JSONEncoder().encode(snapshot) {
+            UserDefaults.standard.set(data, forKey: "saving-ledger-v2")
+        }
+    }
+
+    /// 后台串行队列写盘（不阻塞主线程）；仅在需要时使用。
+    private func persist() {
+        let snapshot = state
+        Store.ioQueue.async {
+            Store.writeState(snapshot)
+        }
         syncWidgetSnapshot()
     }
 
@@ -184,7 +220,7 @@ final class Store: ObservableObject {
             if !r.date.isEmpty { set.insert(r.date) }
         }
         var d = Date()
-        let cal = Calendar(identifier: .gregorian)
+        let cal = DayDate.calendar
         if !set.contains(DayDate.string(from: d)) {
             d = cal.date(byAdding: .day, value: -1, to: d) ?? d
         }
@@ -217,7 +253,7 @@ final class Store: ObservableObject {
         if let first = gDates.first, let elapsed = DayDate.daysBetween(first, today) {
             windowDays = min(30, max(1, elapsed + 1))
         }
-        let cal = Calendar(identifier: .gregorian)
+        let cal = DayDate.calendar
         let cutoffDate = cal.date(byAdding: .day, value: -(windowDays - 1), to: Date()) ?? Date()
         let cutoffStr = DayDate.string(from: cutoffDate)
         var net = 0.0
@@ -1165,8 +1201,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3.3"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "8"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3.4"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
         return "v\(short) (\(build))"
     }
 }

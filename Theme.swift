@@ -63,7 +63,11 @@ enum Theme {
     static let ringTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
     static let ringTick = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.20, darkAlpha: 0.24)
     static let chartGrid = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.10)
-    static let shadowColor = dyn(0x0F172A, 0x000000, lightAlpha: 0.14, darkAlpha: 0.42)
+    // v2.3.4：柔影更克制（减少 GPU 离屏合成面积），层次主要靠渐变与细描边
+    static let shadowColor = dyn(0x0F172A, 0x000000, lightAlpha: 0.10, darkAlpha: 0.30)
+    // v2.3.4：悬浮底栏改用高不透明度渐变底（替代实时 .ultraThinMaterial）
+    static let tabBarTop = dyn(0xFBFDFF, 0x1A2640)
+    static let tabBarBottom = dyn(0xF1F6FD, 0x101A2C)
 
     // v2.3.3 视觉升级：渐变主卡 / 花钱卡 / 语义入口
     static let heroA = Color(hex: 0x064E3B)
@@ -180,6 +184,8 @@ struct BackgroundView: View {
             RadialGradient(colors: [Theme.violet.opacity(0.07), .clear], center: .trailing, startRadius: 10, endRadius: 360)
             RadialGradient(colors: [Theme.coral.opacity(0.09), .clear], center: .bottom, startRadius: 10, endRadius: 560)
         }
+        // v2.3.4：纯装饰渐变一次性栅格化，滚动/切页时不再逐帧重绘
+        .drawingGroup(opaque: true)
         .ignoresSafeArea()
     }
 }
@@ -205,7 +211,7 @@ struct CardModifier: ViewModifier {
                         lineWidth: 1
                     )
             )
-            .shadow(color: Theme.shadowColor, radius: 18, x: 0, y: 10)
+            .shadow(color: Theme.shadowColor, radius: 7, x: 0, y: 3)
     }
 }
 
@@ -242,7 +248,7 @@ struct TintedCardModifier: ViewModifier {
                         lineWidth: 1
                     )
             )
-            .shadow(color: tint.opacity(0.16), radius: 16, x: 0, y: 10)
+            .shadow(color: tint.opacity(0.12), radius: 7, x: 0, y: 3)
     }
 }
 
@@ -325,14 +331,15 @@ struct ChipButton: View {
 
 // MARK: - v2.3.2 Press feedback for custom plain buttons
 
-/// 代替 `.buttonStyle(.plain)`：保留自定义外观，按压时轻微缩小 + 变淡，给手指即时反馈。
+/// 代替 `.buttonStyle(.plain)`：保留自定义外观，按压时轻弹反馈。
+/// v2.3.4：动画收紧到 0.07s，按下即回弹，不再有拖泥带水的迟滞感。
 struct PressButtonStyle: ButtonStyle {
     var scale: CGFloat = 0.97
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.82 : 1)
+            .opacity(configuration.isPressed ? 0.86 : 1)
             .scaleEffect(configuration.isPressed ? scale : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.07), value: configuration.isPressed)
     }
 }
 
@@ -419,7 +426,7 @@ struct StatCard: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(highlight ? tint.opacity(0.24) : Theme.stroke, lineWidth: 1)
         )
-        .shadow(color: Theme.shadowColor, radius: 16, x: 0, y: 8)
+        .shadow(color: Theme.shadowColor, radius: 6, x: 0, y: 3)
     }
 }
 
@@ -459,7 +466,7 @@ struct ToastHost: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(Theme.stroke, lineWidth: 1)
                 )
-                .shadow(color: Theme.shadowColor, radius: 14, x: 0, y: 6)
+                .shadow(color: Theme.shadowColor, radius: 8, x: 0, y: 3)
                 .padding(.horizontal, 20)
                 .padding(.bottom, hSize == .regular ? 22 : 88)
                 .transition(.move(edge: .bottom).combined(with: .opacity))

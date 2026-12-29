@@ -1,6 +1,17 @@
-# 存钱小账本（iOS / iPadOS v2.3.3）
+# 存钱小账本（iOS / iPadOS v2.3.4）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.3.4 新增（流畅度专项）
+
+- **悬浮底栏去实时模糊**：iPhone 底部胶囊栏去掉 `.ultraThinMaterial` 与 `radius: 18` 大阴影，改用高不透明度渐变底（白天 / 夜间各一套）+ `radius: 8 / y: 3` 轻阴影；选中项改用 `matchedGeometryEffect` 胶囊滑块 + `.spring(response: 0.22, dampingFraction: 0.86)`，点击零延迟切换，触觉反馈照旧。
+- **全局阴影收紧**：`CardModifier` / `TintedCardModifier` / `StatCard` / `ToastHost` 与主卡、提交按钮、消费图标等重阴影统一收到 `radius: 6~8 / y: 3~4`，夜间阴影透明度从 0.42 降到 0.30；保留 v2.3.3 的彩色渐变卡面与细描边层次。
+- **背景静态化**：`BackgroundView` 五层渐变加 `.drawingGroup(opaque: true)`，滚动 / 切页不再逐帧重绘。
+- **写盘与小组件快照异步去抖**：`Store.state` 变化后合并 200ms 再在后台串行队列（`ioQueue`）做 `JSONEncoder` + `UserDefaults` 写入；App 进后台 / 失活时 `flushPendingSync()` 立即同步落盘。`syncWidgetSnapshot()` 改为 0.5s 尾去抖 + 后台队列写 App Group 快照并 `WidgetCenter.shared.reloadAllTimelines()`。
+- **触觉反馈复用**：`Haptics` 改为静态复用的 `UIImpactFeedbackGenerator` / `UINotificationFeedbackGenerator` / `UISelectionFeedbackGenerator`，不再每次点击新建。
+- **按压反馈更干脆**：`PressButtonStyle` 动画收紧到 0.07s / opacity 0.86。
+- **渲染减负**：`DayDate.calendar` 共享给 `Store` / `StatsView` / `ExpenseView` / `ISODate`，不再每次渲染新建 `Calendar`；目标卡每帧只算一次 `etaText`；统计页三张卡各自只算一次数据；流水分组只算一次；小组件金额 `NumberFormatter` 静态缓存。
+- 数据格式、深链 `savingledger://`、App Group 快照、44pt 热区与所有既有功能保持不变。
 
 ## v2.3.3 新增
 
@@ -92,7 +103,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.3`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.4`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -103,4 +114,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.3.3 (8)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.3.4 (9)。

@@ -72,7 +72,7 @@ struct VoiceParseResult: Equatable {
     }
 
     var previewText: String {
-        let cal = Calendar(identifier: .gregorian)
+        let cal = DayDate.calendar
         var dateText = date
         if date == DayDate.todayStr() { dateText = "今天" }
         else if let d = DayDate.parse(date) {
@@ -241,7 +241,7 @@ enum VoiceLedgerParser {
         else if has("取\\s*[0-9零〇一二两三四五六七八九十百千万]", in: low) { kind = "withdraw" }
 
         // 2) date
-        let cal = Calendar(identifier: .gregorian)
+        let cal = DayDate.calendar
         let today = DayDate.string(from: now)
         func shiftDate(_ days: Int) -> String {
             let d = cal.date(byAdding: .day, value: days, to: now) ?? now

@@ -81,7 +81,7 @@ struct HomeView: View {
                     .foregroundStyle(Color.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .shadow(color: Color(hex: 0x022C22).opacity(0.35), radius: 6, x: 0, y: 2)
+                    .shadow(color: Color(hex: 0x022C22).opacity(0.35), radius: 3, x: 0, y: 1)
                 HStack(spacing: 8) {
                     Text("本月 " + Money.signed(store.monthNetNow))
                         .font(.caption.weight(.bold))
@@ -123,7 +123,7 @@ struct HomeView: View {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(Color(hex: 0x6EE7B7).opacity(0.35), lineWidth: 1)
             )
-            .shadow(color: Theme.heroC.opacity(0.45), radius: 16, x: 0, y: 10)
+            .shadow(color: Theme.heroC.opacity(0.32), radius: 8, x: 0, y: 4)
             .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
@@ -187,7 +187,7 @@ struct HomeView: View {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(Theme.coral.opacity(0.28), lineWidth: 1)
             )
-            .shadow(color: Theme.coral.opacity(0.22), radius: 14, x: 0, y: 8)
+            .shadow(color: Theme.coral.opacity(0.16), radius: 8, x: 0, y: 4)
             .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
@@ -332,10 +332,11 @@ struct GoalCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let eta = store.etaText(for: goal)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(spacing: 4) {
-                    GoalRingView(goal: goal, saved: saved, etaText: store.etaText(for: goal), mode: $ringMode)
+                    GoalRingView(goal: goal, saved: saved, etaText: eta, mode: $ringMode)
                     Text("点圆环切换")
                         .font(.system(size: 9.5))
                         .foregroundStyle(Theme.subtext.opacity(0.8))
@@ -343,7 +344,7 @@ struct GoalCardView: View {
                 goalMetaColumn
             }
             remainRow
-            metricStrip
+            metricStrip(eta)
             if goal.target > 0 {
                 MilestoneRow(goal: goal, saved: saved)
             }
@@ -381,7 +382,7 @@ struct GoalCardView: View {
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .stroke(accent.tint(0.30), lineWidth: 1)
                     )
-                    .shadow(color: accent.tint(0.25), radius: 8, x: 0, y: 4)
+                    .shadow(color: accent.tint(0.25), radius: 4, x: 0, y: 2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(goal.name)
                         .font(.system(size: 16, weight: .bold))
@@ -441,7 +442,7 @@ struct GoalCardView: View {
         }
     }
 
-    private var metricStrip: some View {
+    private func metricStrip(_ eta: String) -> some View {
         HStack(spacing: 0) {
             metricCell(perDayText, "每天")
             metricDivider
@@ -449,7 +450,7 @@ struct GoalCardView: View {
             metricDivider
             metricCell(perMonthText, "每月")
             metricDivider
-            metricCell(store.etaText(for: goal), "预计达成", tint: accent.color)
+            metricCell(eta, "预计达成", tint: accent.color)
         }
         .padding(.vertical, 9)
         .padding(.horizontal, 2)
@@ -958,7 +959,7 @@ struct RecordFormCard: View {
                     ),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
-                .shadow(color: (isOut ? Theme.out : Theme.mint).opacity(0.45), radius: 14, x: 0, y: 8)
+                .shadow(color: (isOut ? Theme.out : Theme.mint).opacity(0.32), radius: 8, x: 0, y: 4)
                 .foregroundStyle(Theme.onAccent)
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
@@ -1089,7 +1090,7 @@ struct RecordFormCard: View {
                                    startPoint: .leading, endPoint: .trailing),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
-                .shadow(color: Theme.coral.opacity(0.45), radius: 14, x: 0, y: 8)
+                .shadow(color: Theme.coral.opacity(0.32), radius: 8, x: 0, y: 4)
                 .foregroundStyle(Theme.onCoralAccent)
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
@@ -1160,6 +1161,7 @@ struct LedgerCardView: View {
     }
 
     var body: some View {
+        let grouped = groups
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("流水").font(.headline).foregroundStyle(Theme.text)
@@ -1212,7 +1214,7 @@ struct LedgerCardView: View {
                 Spacer()
             }
 
-            if groups.isEmpty {
+            if grouped.isEmpty {
                 VStack(spacing: 6) {
                     Text("🪙").font(.title2)
                     Text(store.state.records.isEmpty ? "还没有记录，记下第一笔吧" : "没有符合条件的记录")
@@ -1222,7 +1224,7 @@ struct LedgerCardView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
             } else {
-                ForEach(groups) { group in
+                ForEach(grouped) { group in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(DayDate.monthLabel(group.id))
@@ -1270,7 +1272,7 @@ struct LedgerCardView: View {
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )
                 .foregroundStyle(r.isOut ? Color(hex: 0x2A1204) : Color(hex: 0x021A13))
-                .shadow(color: (r.isOut ? Theme.out : Theme.mint).opacity(0.30), radius: 6, x: 0, y: 3)
+                .shadow(color: (r.isOut ? Theme.out : Theme.mint).opacity(0.28), radius: 3, x: 0, y: 1.5)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.note.trimmingCharacters(in: .whitespaces).isEmpty ? r.category : r.note)
                     .font(.footnote.weight(.medium))

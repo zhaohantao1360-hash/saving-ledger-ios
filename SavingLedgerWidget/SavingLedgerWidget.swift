@@ -100,13 +100,28 @@ private func percentText(_ p: Double) -> String {
     return "\(Int((max(0, min(1, v)) * 100).rounded()))%"
 }
 
+private enum WidgetMoneyFormatters {
+    static let integer: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "zh_CN")
+        f.maximumFractionDigits = 0
+        f.minimumFractionDigits = 0
+        return f
+    }()
+    static let decimal: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "zh_CN")
+        f.maximumFractionDigits = 2
+        f.minimumFractionDigits = 0
+        return f
+    }()
+}
+
 private func moneyText(_ value: Double) -> String {
     let v = value.isFinite ? value : 0
-    let f = NumberFormatter()
-    f.numberStyle = .decimal
-    f.locale = Locale(identifier: "zh_CN")
-    f.maximumFractionDigits = abs(v - v.rounded()) < 0.005 ? 0 : 2
-    f.minimumFractionDigits = 0
+    let f = abs(v - v.rounded()) < 0.005 ? WidgetMoneyFormatters.integer : WidgetMoneyFormatters.decimal
     let s = f.string(from: NSNumber(value: v)) ?? String(format: "%.0f", v)
     return "¥" + s
 }

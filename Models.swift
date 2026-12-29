@@ -818,7 +818,8 @@ enum Money {
 // MARK: - Dates (all day strings are local-time "YYYY-MM-DD")
 
 enum DayDate {
-    private static let calendar = Calendar(identifier: .gregorian)
+    // v2.3.4：开放给其他视图复用，避免每次渲染都新建 Calendar
+    static let calendar = Calendar(identifier: .gregorian)
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -980,7 +981,7 @@ enum ISODate {
 
     static func display(_ s: String) -> String {
         guard let d = parse(s) else { return "" }
-        let cal = Calendar(identifier: .gregorian)
+        let cal = DayDate.calendar
         let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: d)
         let nowYear = cal.component(.year, from: Date())
         let md = "\(comps.month ?? 0)月\(comps.day ?? 0)日 " + String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)

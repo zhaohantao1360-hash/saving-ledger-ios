@@ -2,17 +2,36 @@ import Foundation
 import WidgetKit
 
 // MARK: - v2.3.2 App → Widget snapshot bridge (main app target only)
+// v2.3.4：快照写入与 WidgetKit 刷新挪到后台串行队列并做 0.5s 尾去抖，
+// 不再让每次点按钮都同步写文件 + reloadAllTimelines 卡住主线程。
 
 @MainActor
 extension Store {
     /// 把当前账本快照写进 App Group 容器并通知 WidgetKit 刷新时间线。
     /// 没有 App Group（例如重签证书时没勾选）时 save 会安静地返回 false，App 不崩溃，
     /// 小组件那边读不到数据，会显示「打开 App 同步数据」的占位文案。
-    func syncWidgetSnapshot() {
+    /// - Parameter immediate: true 时不等去抖，立即在后台队列写入并刷新（进后台前用）。
+    func syncWidgetSnapshot(immediate: Bool = false) {
         let theme = UserDefaults.standard.string(forKey: "saving-ledger-theme") ?? "system"
         let snap = makeWidgetSnapshot(themeMode: theme)
-        if WidgetSharedStore.save(snap) {
-            WidgetCenter.shared.reloadAllTimelines()
+        widgetReloadTask?.cancel()
+        if immediate {
+            widgetReloadTask = nil
+            Store.ioQueue.async {
+                if WidgetSharedStore.save(snap) {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            }
+            return
+        }
+        widgetReloadTask = Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            Store.ioQueue.async {
+                if WidgetSharedStore.save(snap) {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            }
         }
     }
 

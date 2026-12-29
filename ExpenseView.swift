@@ -959,7 +959,7 @@ struct ExpenseStatsView: View {
     }
 
     private func groupHeader(_ date: String) -> String {
-        let cal = Calendar(identifier: .gregorian)
+        let cal = DayDate.calendar
         var text = DayDate.mdLabel(date)
         if let d = DayDate.parse(date) {
             let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
