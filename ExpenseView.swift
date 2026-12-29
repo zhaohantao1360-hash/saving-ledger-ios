@@ -324,6 +324,9 @@ struct ExpenseStatsView: View {
     @State private var editingExpense: Expense?
     @State private var showBudgetEditor = false
     @State private var showTransferDialog = false
+    // v2.3.5：支出明细首屏只建 30 条，底部「展开更多」逐页追加
+    @State private var expenseVisibleLimit = ExpenseStatsView.expensePageSize
+    private static let expensePageSize = 30
 
     private var isRegular: Bool { hSize == .regular }
 
@@ -882,8 +885,26 @@ struct ExpenseStatsView: View {
         return "全部支出明细"
     }
 
+    private func sliceGroups(_ all: [(date: String, items: [Expense])], limit: Int) -> (groups: [(date: String, items: [Expense])], total: Int, shown: Int) {
+        let total = all.reduce(0) { $0 + $1.items.count }
+        var remaining = limit
+        var out: [(date: String, items: [Expense])] = []
+        for g in all {
+            if remaining <= 0 { break }
+            let items = g.items.count > remaining ? Array(g.items.prefix(remaining)) : g.items
+            out.append((date: g.date, items: items))
+            remaining -= items.count
+        }
+        let shownCount = out.reduce(0) { $0 + $1.items.count }
+        return (out, total, shownCount)
+    }
+
     private var expenseListCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let sliced = sliceGroups(groupedExpenses, limit: expenseVisibleLimit)
+        let shown = sliced.groups
+        let totalCount = sliced.total
+        let shownCount = sliced.shown
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("支出明细").font(.headline).foregroundStyle(Theme.text)
                 Spacer()
@@ -913,25 +934,46 @@ struct ExpenseStatsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 18)
             } else {
-                ForEach(groupedExpenses, id: \.date) { group in
-                    HStack {
-                        Text(groupHeader(group.date))
-                            .font(.caption)
-                            .foregroundStyle(Theme.subtext)
-                        Spacer()
-                        Text("−" + Money.s(ExpenseAnalytics.sum(group.items)))
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.coral)
-                    }
-                    .padding(.top, 4)
-                    ForEach(group.items) { e in
-                        Button {
-                            editingExpense = e
-                        } label: {
-                            expenseRow(e)
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(shown, id: \.date) { group in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(groupHeader(group.date))
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.subtext)
+                                Spacer()
+                                Text("−" + Money.s(ExpenseAnalytics.sum(group.items)))
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.coral)
+                            }
+                            .padding(.top, 4)
+                            ForEach(group.items) { e in
+                                Button {
+                                    editingExpense = e
+                                } label: {
+                                    expenseRow(e)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                        .buttonStyle(.plain)
+                    }
+                    if totalCount > shownCount {
+                        Button {
+                            expenseVisibleLimit += Self.expensePageSize
+                        } label: {
+                            Text("展开更多（还有 \(totalCount - shownCount) 条）")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.coral)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(Theme.stroke, lineWidth: 1)
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(PressButtonStyle(scale: 0.97))
                     }
                 }
             }
@@ -940,6 +982,7 @@ struct ExpenseStatsView: View {
                 .foregroundStyle(Theme.subtext)
         }
         .card()
+        .onChange(of: listScope) { _ in expenseVisibleLimit = Self.expensePageSize }
     }
 
     private func listScopeChip(_ scope: String, _ title: String) -> some View {

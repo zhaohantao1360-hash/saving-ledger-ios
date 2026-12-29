@@ -615,7 +615,7 @@ struct GoalRingView: View {
                         style: StrokeStyle(lineWidth: 11, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: accent.color.opacity(0.50), radius: 6)
+                    // v2.3.5：去掉进度弧的离屏阴影；发光端点的光晕由 haloDot 承担
                 ForEach([25, 50, 75, 100], id: \.self) { m in
                     tickDot(m, r: r, cx: cx, cy: cy)
                 }
@@ -625,6 +625,8 @@ struct GoalRingView: View {
                 }
             }
             .frame(width: size, height: size)
+            // v2.3.5：纯装饰圆环整体栅格化成一张小纹理（仅 138pt），不包文字，中心数字保持矢量清晰
+            .drawingGroup(opaque: false)
         }
         .frame(width: 138, height: 138)
         .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)
@@ -661,7 +663,6 @@ struct GoalRingView: View {
             .frame(width: 11, height: 11)
             .overlay(Circle().stroke(Color.white, lineWidth: 1.8))
             .position(x: x, y: y)
-            .shadow(color: accent.color.opacity(0.95), radius: 7)
             .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)
     }
 

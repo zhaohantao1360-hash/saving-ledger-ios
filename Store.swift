@@ -15,14 +15,37 @@ enum ImportError: Error {
     case unreadable
 }
 
+/// v2.3.5：记账表单的独立可观察状态。
+/// 以前 draft / recordMode / expenseDraft 直接挂在 Store 的 @Published 上，
+/// 敲一个金额数字或点一下分类就会让整棵 HomeView（Hero、圆环、流水）跟着重算。
+/// 现在只有展示表单的 RecordFormCard 观察它，Store 只通过计算属性读写同一份数据，
+/// 方法签名与外部调用完全不变。
+@MainActor
+final class RecordFormState: ObservableObject {
+    @Published var recordMode: String = "in"   // "in" | "out" | "expense"
+    @Published var draft: RecordDraft = RecordDraft()
+    @Published var expenseDraft: ExpenseDraft = ExpenseDraft()
+}
+
 @MainActor
 final class Store: ObservableObject {
     @Published var state: LedgerStateV2 {
         didSet { schedulePersist() }   // v2.3.4：去抖后异步落盘，不再每次修改都同步编码写盘
     }
-    @Published var draft: RecordDraft = RecordDraft()
-    @Published var recordMode: String = "in"   // "in" | "out" | "expense" (v2.2)
-    @Published var expenseDraft: ExpenseDraft = ExpenseDraft()
+    /// v2.3.5：表单状态独立发布，输入时不再触发 Store.objectWillChange
+    let form = RecordFormState()
+    var draft: RecordDraft {
+        get { form.draft }
+        set { form.draft = newValue }
+    }
+    var recordMode: String {
+        get { form.recordMode }
+        set { form.recordMode = newValue }
+    }
+    var expenseDraft: ExpenseDraft {
+        get { form.expenseDraft }
+        set { form.expenseDraft = newValue }
+    }
     @Published var voicePreview: VoiceParseResult?
     @Published var toast: ToastMessage?
     @Published var celebrating: String?
@@ -109,25 +132,34 @@ final class Store: ObservableObject {
 
     // MARK: - Persistence (v2.3.4: debounced + async)
 
-    /// 连续修改时（如连点挑战格、切目标、记多笔）合并 200ms 内的写盘，主线程不再同步 JSONEncoder。
+    /// 连续修改时（如连点挑战格、切目标、记多笔）合并 200ms 内的写盘。
+    /// v2.3.5：去抖到点后也交给后台串行队列写盘，主线程不再在 200ms 后同步跑 JSONEncoder。
     private func schedulePersist() {
         pendingState = state
         persistTask?.cancel()
         persistTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled, let self else { return }
-            self.flushPendingSync()
+            self.flushPendingSync(blocking: false)
         }
     }
 
-    /// 立刻把待写状态写回 UserDefaults（进后台 / 即将被挂起时调用，保证不丢数据）。
-    func flushPendingSync() {
+    /// 把待写状态写回 UserDefaults。
+    /// - Parameter blocking: true 时在当前线程同步写（仅进后台 / 即将被挂起时用，保证不丢数据）；
+    ///   默认 false 时交给 Store.ioQueue，主线程不碰 JSONEncoder / UserDefaults。
+    func flushPendingSync(blocking: Bool = false) {
         persistTask?.cancel()
         persistTask = nil
         guard let snapshot = pendingState else { return }
         pendingState = nil
-        Store.writeState(snapshot)
-        syncWidgetSnapshot(immediate: true)
+        if blocking {
+            Store.writeState(snapshot)
+        } else {
+            Store.ioQueue.async {
+                Store.writeState(snapshot)
+            }
+        }
+        syncWidgetSnapshot(immediate: blocking)
     }
 
     nonisolated static func writeState(_ snapshot: LedgerStateV2) {
@@ -1201,8 +1233,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3.4"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "9"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3.5"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "10"
         return "v\(short) (\(build))"
     }
 }

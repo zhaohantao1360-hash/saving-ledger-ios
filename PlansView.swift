@@ -129,7 +129,10 @@ struct QuickToolsRow: View {
                         LinearGradient(colors: iconBg, startPoint: .topLeading, endPoint: .bottomTrailing),
                         in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                     )
-                    .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 2)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.white.opacity(0.32), lineWidth: 1)
+                    )
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(.footnote.weight(.bold))
@@ -164,9 +167,9 @@ struct QuickToolsRow: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(badgeTint.opacity(0.28), lineWidth: 1)
+                    .stroke(badgeTint.opacity(0.36), lineWidth: 1)
             )
-            .shadow(color: badgeTint.opacity(0.14), radius: 10, x: 0, y: 5)
+            // v2.3.5：入口卡去掉离屏阴影，改用更清晰的彩色描边
         }
         .buttonStyle(PressButtonStyle(scale: 0.98))
     }

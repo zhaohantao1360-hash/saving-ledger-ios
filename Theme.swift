@@ -56,8 +56,9 @@ enum Theme {
     static let surface2 = dyn(0xEEF3FA, 0x131C2E)
     static let cardFill = dyn(0xFFFFFF, 0x131C2E)
     static let cardFill2 = dyn(0xFFFFFF, 0x111827)
-    static let cardStroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.09)
-    static let cardHighlight = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.0, darkAlpha: 0.16)
+    // v2.3.5：去掉滚动列表里所有离屏阴影后，靠更清晰的高光/描边层次衬出立体感
+    static let cardStroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.15)
+    static let cardHighlight = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.0, darkAlpha: 0.24)
     static let stroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.09)
     static let barTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.09)
     static let ringTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
@@ -211,7 +212,7 @@ struct CardModifier: ViewModifier {
                         lineWidth: 1
                     )
             )
-            .shadow(color: Theme.shadowColor, radius: 7, x: 0, y: 3)
+            // v2.3.5：卡片不再投阴影（离屏合成掉帧），层次靠渐变卡面 + 高光细描边
     }
 }
 
@@ -243,12 +244,12 @@ struct TintedCardModifier: ViewModifier {
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(
-                        LinearGradient(colors: [Theme.cardHighlight, tint.opacity(0.26)],
+                        LinearGradient(colors: [Theme.cardHighlight, tint.opacity(0.36)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing),
                         lineWidth: 1
                     )
             )
-            .shadow(color: tint.opacity(0.12), radius: 7, x: 0, y: 3)
+            // v2.3.5：去掉跟随主题色的投影，保留渐变卡面 + 顶部光晕 + 主题色描边
     }
 }
 
@@ -424,9 +425,8 @@ struct StatCard: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(highlight ? tint.opacity(0.24) : Theme.stroke, lineWidth: 1)
+                .strokeBorder(highlight ? tint.opacity(0.38) : Theme.stroke, lineWidth: 1)
         )
-        .shadow(color: Theme.shadowColor, radius: 6, x: 0, y: 3)
     }
 }
 
@@ -466,7 +466,6 @@ struct ToastHost: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(Theme.stroke, lineWidth: 1)
                 )
-                .shadow(color: Theme.shadowColor, radius: 8, x: 0, y: 3)
                 .padding(.horizontal, 20)
                 .padding(.bottom, hSize == .regular ? 22 : 88)
                 .transition(.move(edge: .bottom).combined(with: .opacity))

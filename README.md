@@ -1,6 +1,15 @@
-# 存钱小账本（iOS / iPadOS v2.3.4）
+# 存钱小账本（iOS / iPadOS v2.3.5）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.3.5 新增（根治滑动与记账卡顿）
+
+- **按需单页挂载**：`CompactRootView` 不再用 `TabView` 常驻 4 页（Home / Stats 的 Swift Charts / Challenge 的 365 天网格 / Settings 四棵树同时在内存里），改成 `ZStack { switch tab }` 只挂载当前显示的那一页；底栏仍用 `.safeAreaInset(edge: .bottom)` + `FloatingTabBar`。各页加 `.toolbarBackground(.hidden, for: .navigationBar)`。
+- **滚动列表去离屏阴影**：`CardModifier` / `TintedCardModifier` / `StatCard` / `ToastHost` 以及花钱卡、目标 emoji、两个提交按钮、流水行图标、定投/冷静池入口卡、圆环进度弧与端点全部去掉 `.shadow`；层次改用更清晰的渐变卡面 + 高光/彩色细描边（`cardStroke`、`cardHighlight` 提亮）。全屏只保留 Hero 主卡与 `FloatingTabBar` 两处轻阴影。`GoalRingView` 的装饰圆环加 `.drawingGroup(opaque: false)`（只包圆环不含中心文字）。
+- **记账表单状态隔离**：新增 `RecordFormState: ObservableObject`（`recordMode` / `draft` / `expenseDraft`），`Store` 改为通过计算属性读写同一份数据；`RecordFormCard` 只观察 `form`，敲金额、写备注、点快捷金额/分类/属性时只有这张表单卡重算，不再带动 Hero、目标圆环、里程碑、流水列表。Store 方法签名不变。
+- **列表分页**：`LedgerCardView` 与 `ExpenseStatsView.expenseListCard` 改用 `LazyVStack` + 首屏 30 条 + 「展开更多（还有 N 条）」，搜索/筛选切换时回到 30 条。
+- **落盘不阻塞主线程**：去抖到点后的 `flushPendingSync()` 改为投递到 `Store.ioQueue` 后台串行队列写盘；只有进后台 / 失活时传 `blocking: true` 同步写完。`Haptics` 确认复用静态发生器、无每次 `.prepare()`。
+- **手势排查**：全仓没有挂在 `ScrollView` 上的收键盘 `onTapGesture`；仅剩金额输入框容器与 365 天格子上的局部 `onTapGesture`，不包裹任何 Button，不构成双击等待竞争。
 
 ## v2.3.4 新增（流畅度专项）
 
@@ -103,7 +112,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.4`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.5`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -114,4 +123,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.3.4 (9)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.3.5 (10)。

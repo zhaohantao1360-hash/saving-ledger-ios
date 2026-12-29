@@ -82,7 +82,8 @@ struct ContentView: View {
                 store.syncWidgetSnapshot()
             } else if phase == .background || phase == .inactive {
                 // v2.3.4：进后台前立刻把去抖中的账本落盘
-                store.flushPendingSync()
+                // v2.3.5：blocking: true 确保挂起前同步写完；平时（去抖到点）走后台队列
+                store.flushPendingSync(blocking: true)
             }
         }
         .onChange(of: themeSetting) { _ in
@@ -142,23 +143,37 @@ struct ContentView: View {
 
 // MARK: - iPhone: bottom tab bar
 
+/// v2.3.5：不再用 TabView 把 4 个页面常驻挂载。
+/// 以前 TabView 会同时保留 Home / Stats（Swift Charts）/ Challenge（365 天网格）/ Settings 四棵树，
+/// 点记账按钮或切任何状态时四页都可能跟着重算。现在 ZStack 里只按需挂载当前 Tab 那一页，
+/// 其余页面彻底不存在于视图树中；底部悬浮栏用 safeAreaInset 固定在下方。
 struct CompactRootView: View {
     @Binding var tab: AppTab
 
     var body: some View {
-        TabView(selection: $tab) {
-            NavigationStack { HomeView().toolbar(.hidden, for: .tabBar) }
-                .tabItem { Label(AppTab.home.title, systemImage: AppTab.home.icon) }
-                .tag(AppTab.home)
-            NavigationStack { StatsView().toolbar(.hidden, for: .tabBar) }
-                .tabItem { Label(AppTab.stats.title, systemImage: AppTab.stats.icon) }
-                .tag(AppTab.stats)
-            NavigationStack { ChallengeView().toolbar(.hidden, for: .tabBar) }
-                .tabItem { Label(AppTab.challenge.title, systemImage: AppTab.challenge.icon) }
-                .tag(AppTab.challenge)
-            NavigationStack { SettingsView().toolbar(.hidden, for: .tabBar) }
-                .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.icon) }
-                .tag(AppTab.settings)
+        ZStack {
+            switch tab {
+            case .home:
+                NavigationStack {
+                    HomeView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            case .stats:
+                NavigationStack {
+                    StatsView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            case .challenge:
+                NavigationStack {
+                    ChallengeView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            case .settings:
+                NavigationStack {
+                    SettingsView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             FloatingTabBar(tab: $tab)
@@ -269,6 +284,7 @@ struct RegularRootView: View {
                     .frame(width: 1)
                 NavigationStack {
                     detailView
+                        .toolbarBackground(.hidden, for: .navigationBar)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -296,7 +312,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2.3.4 · iPhone + iPad 通用")
+                Text("v2.3.5 · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }
