@@ -311,7 +311,7 @@ final class Store: ObservableObject {
 
     var firstRecordDateText: String {
         // v2.4.6：取最小值即可，不再为一行文字整表排序
-        guard let first = state.records.map { $0.date }.filter({ !$0.isEmpty }).min() else { return "—" }
+        guard let first = state.records.map({ $0.date }).filter({ !$0.isEmpty }).min() else { return "—" }
         return DayDate.mdLabel(first) + "开始"
     }
 
