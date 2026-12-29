@@ -60,8 +60,9 @@ struct HomeView: View {
             .padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
-        // v2.4.2：顶部安全区遮罩，滚上去的内容干净收进遮罩，不再撞进时间 / 灵动岛
-        .overlay(alignment: .top) { TopSafeAreaMask() }
+        // v2.4.3：顶部滚动边缘改柔和渐隐——iOS 26+ 系统原生 .soft scrollEdgeEffect，
+        // 低版本平滑透明渐变；不再画硬边白条，静止时与渐变背景浑然一体
+        .homeTopScrollEdgeEffect()
         .background(BackgroundView())
         // v2.4.1：隐藏系统大标题导航栏，把「总览」放进滚动内容顶部，收紧上方留白（仍遵守顶部安全区，不贴撞灵动岛）
         .toolbar(.hidden, for: .navigationBar)

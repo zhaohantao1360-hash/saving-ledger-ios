@@ -1233,8 +1233,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.4.2"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "13"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.4.3"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "14"
         return "v\(short) (\(build))"
     }
 }

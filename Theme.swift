@@ -1,27 +1,51 @@
 import SwiftUI
 import UIKit
 
-// MARK: - v2.4.2 顶部安全区遮罩
+// MARK: - v2.4.3 顶部滚动边缘（柔和渐隐，不再画硬边白条）
 
-/// v2.4.2：盖住状态栏 / 灵动岛区域的顶部遮罩。
-/// v2.4.1 隐藏导航栏后，向上滚动的内容会直接穿进时间 / 灵动岛下面叠成一团；
-/// 把这个遮罩作为 ScrollView 的 top overlay，内容滚到下方就干净地收进遮罩，不再重叠。
-/// 颜色随浅色 / 深色主题变化（Theme.bgTop），底部 12pt 柔和淡出；纯色绘制零离屏开销。
+/// v2.4.3：iOS 16–25 的顶部渐隐回退层（iOS 26+ 改用系统原生 `.scrollEdgeEffectStyle(.soft, for: .top)`，不挂这层）。
+/// v2.4.2 曾在状态栏下方铺一块不透明的硬边纯色矩形，与 BackgroundView 顶部的薄荷 / 天蓝径向渐变之间
+/// 出现一条明显的横白条接缝，还会盖住「总览」大标题。
+/// v2.4.3 起不再画纯色矩形：只用一条与背景顶部主色（Theme.bgTop）完全一致的平滑 LinearGradient，
+/// 从屏幕最顶端 opacity(0.92) 丝滑衰减到 opacity(0)，高度覆盖顶部安全区 + 28pt，静止时与背景柔和衔接，
+/// 向上滚动时内容在状态栏下方自然淡出，不硬撞时间 / 灵动岛。
 struct TopSafeAreaMask: View {
     var body: some View {
         GeometryReader { geo in
-            let inset = max(geo.safeAreaInsets.top, 0)
-            VStack(spacing: 0) {
-                Theme.bgTop
-                    .frame(height: inset + 1)
-                LinearGradient(colors: [Theme.bgTop, Theme.bgTop.opacity(0)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 12)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            let topInset = max(geo.safeAreaInsets.top, 0)
+            LinearGradient(
+                stops: [
+                    .init(color: Theme.bgTop.opacity(0.92), location: 0.0),
+                    .init(color: Theme.bgTop.opacity(0.52), location: 0.58),
+                    .init(color: Theme.bgTop.opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: topInset + 28)
+            .frame(maxWidth: .infinity)
+            // GeometryReader 的内容从安全区顶开始排版：向上平移安全区高度，
+            // 让渐变从屏幕最顶端（状态栏背后）就开始衰减，而不是在 17:55 下方才冒出来。
+            .offset(y: -topInset)
         }
         .allowsHitTesting(false)
+    }
+}
+
+extension View {
+    /// v2.4.3：HomeView（隐藏导航栏）的顶部滚动边缘效果。
+    /// - iOS 26+：系统原生 `.scrollEdgeEffectStyle(.soft, for: .top)`——静止在顶部时 100% 透明无缝，
+    ///   内容滚到状态栏 / 灵动岛下方时由系统自然柔和模糊渐隐；
+    /// - iOS 16–25：叠加一条平滑透明的 `TopSafeAreaMask` 渐变（不再有硬边纯色矩形）。
+    @ViewBuilder
+    func homeTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollEdgeEffectHidden(false, for: .top)
+        } else {
+            self.overlay(alignment: .top) { TopSafeAreaMask() }
+        }
     }
 }
 

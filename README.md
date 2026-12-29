@@ -1,6 +1,16 @@
-# 存钱小账本（iOS / iPadOS v2.4.2）
+# 存钱小账本（iOS / iPadOS v2.4.3）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.3 新增（去顶部白条）
+
+按 iPhone 真机截图（iOS 27.3.1）做的极小精准补丁，功能与数据格式不变：
+
+- **抹掉状态栏下方那条横白条**：v2.4.2 的 `TopSafeAreaMask` 先在状态栏下方铺了一块**不透明、硬边**的 `Theme.bgTop` 纯色矩形（62pt 高），而 `BackgroundView` 顶部是带薄荷 / 天蓝径向渐变的底色——两者之间出现一道明显的水平色块接缝，静止在顶部时也会盖住「总览」大标题。
+- **iOS 26+ 改用系统原生软边缘效果**：`HomeView` 的 `ScrollView` 改用 `.scrollEdgeEffectStyle(.soft, for: .top)`（并 `.scrollEdgeEffectHidden(false, for: .top)`）——静止在顶部时 100% 透明、状态栏与渐变背景浑然一体；向上滚动时内容滚到时间 / 灵动岛下方由系统自然柔和模糊渐隐。不再挂任何自绘遮罩。
+- **iOS 16–25 回退为平滑透明渐变**：`TopSafeAreaMask` 重写为一条与 `BackgroundView` 顶部主色完全一致（`Theme.bgTop`）的 `LinearGradient`，从屏幕最顶端 `opacity(0.92)` 丝滑衰减到 `opacity(0)`（中途 0.58 处 0.52），高度 = 顶部安全区 + 28pt，向上平移安全区高度以从状态栏背后就开始衰减，`.allowsHitTesting(false)`，不再使用纯白硬边矩形。
+- **其它页面不动**：`StatsView`、`ChallengeView`、`SettingsView` 仍走系统导航栏背景，未改动。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.3`、`CURRENT_PROJECT_VERSION = 14`；`Store.appVersionText` 兜底、「我的 → 关于」说明与 `README` 同步更新；自动发布 Release `v2.4.3`。网页端无需改动。
 
 ## v2.4.2 新增（满帧根治 + 顶部状态栏遮罩修复）
 
@@ -144,7 +154,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.2`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.3`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -155,4 +165,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.2 (13)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.3 (14)。
