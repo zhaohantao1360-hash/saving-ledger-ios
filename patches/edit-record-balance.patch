@@ -1,0 +1,63 @@
+diff --git a/HomeView.swift b/HomeView.swift
+index d728ab2..59cc814 100644
+--- a/HomeView.swift
++++ b/HomeView.swift
+@@ -1570,8 +1570,7 @@ struct RecordEditorView: View {
+         if goalOptions.count > 1 && !goalId.isEmpty {
+             rec.goalId = goalId
+         }
+-        store.updateRecord(rec)
+-        dismiss()
++        if store.updateRecord(rec) { dismiss() }
+     }
+ }
+ 
+diff --git a/Store.swift b/Store.swift
+index f312cfa..67ebe72 100644
+--- a/Store.swift
++++ b/Store.swift
+@@ -635,23 +635,40 @@ final class Store: ObservableObject {
+         return ok
+     }
+ 
+-    func updateRecord(_ rec: LedgerRecord) {
+-        guard let idx = state.records.firstIndex(where: { $0.id == rec.id }) else { return }
++    /// 返回 true 表示已保存；被拒绝时返回 false，调用方不要关掉编辑页。
++    @discardableResult
++    func updateRecord(_ rec: LedgerRecord) -> Bool {
++        guard let idx = state.records.firstIndex(where: { $0.id == rec.id }) else { return false }
+         var clean = rec
+         clean.amount = Money.round2(abs(rec.amount))
+         guard clean.amount > 0 else {
+             showToast("金额至少 ¥0.01")
+-            return
++            return false
+         }
+         // 不许把记录移进已归档目标（与 addRecord 口径一致）；原本就在该目标的编辑不受影响
+         if clean.goalId != state.records[idx].goalId, let g = goal(clean.goalId), g.archived {
+             showToast("「\(g.name)」已归档，先恢复再移入")
+-            return
++            return false
+         }
+         var s = state
+         s.records[idx] = clean
++        // 与 addRecord 的取出限制同口径：改完后涉及的目标余额不能比改之前更负
++        // （把存入改成取出、改大金额、换目标都可能让余额变成负数）
++        let oldGoalId = state.records[idx].goalId
++        var touched = [oldGoalId]
++        if clean.goalId != oldGoalId { touched.append(clean.goalId) }
++        for gid in touched {
++            guard let g = goal(gid) else { continue }
++            let before = LedgerStateV2.saved(of: g, in: state.records)
++            let after = LedgerStateV2.saved(of: g, in: s.records)
++            if after < -0.005 && after < before - 0.005 {
++                showToast("改完后「\(g.name)」会变成负数，请先调整金额或类型")
++                return false
++            }
++        }
+         state = s
+         showToast("已保存")
++        return true
+     }
+ 
+     func deleteRecord(_ id: String) {
