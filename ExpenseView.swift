@@ -376,11 +376,10 @@ struct ExpenseStatsView: View {
         }
     }
 
-    /// v2.4.0：拆出字符串拼接，避开 Xcode 26 对 ViewBuilder 内长表达式的类型检查超时。
+    /// v2.4.0：改用字符串插值并拆出计算属性，避开 Xcode 26.6 对 ViewBuilder 内长表达式的类型检查超时。
     private var transferDialogMessage: String {
-        let g = store.currentGoal
-        let name = g?.name ?? "当前目标"
-        return "把" + periodWord + "可省项的一半或全部，记一笔存入到「" + name + "」（分类：省下消费）。"
+        let gName = store.currentGoal?.name ?? "当前目标"
+        return "把\(periodWord)可省项的一半或全部，记一笔存入到「\(gName)」（分类：省下消费）。"
     }
 
     // MARK: Controls
@@ -569,7 +568,7 @@ struct ExpenseStatsView: View {
     private func budgetStatusText(over: Bool, budget: Double, pct: Double) -> String {
         let head = over ? "已超支 " : "剩余 "
         let amount = over ? monthSpent - budget : budget - monthSpent
-        return head + Money.s(amount) + " · 已用 " + pctText(pct)
+        return "\(head)\(Money.s(amount)) · 已用 \(pctText(pct))"
     }
 
     // MARK: Chart

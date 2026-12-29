@@ -444,7 +444,7 @@ struct SettingsView: View {
 
     private func budgetHintText(_ budget: Double) -> String {
         if budget > 0 {
-            return "每月支出预算 " + Money.s(budget) + "，在「统计 → 花钱」里看本月进度和剩余额度。"
+            return "每月支出预算 \(Money.s(budget))，在「统计 → 花钱」里看本月进度和剩余额度。"
         }
         return "还没设置每月支出预算。设一个数，花钱统计里就能看到进度条和剩余额度；不设也不影响记账。"
     }

@@ -854,9 +854,9 @@ struct RecoveryCardView: View {
 
     private var recoveryMessage: String {
         if info.overdue {
-            return "「" + goal.name + "」有一个定投计划还等着确认，点一下就好。"
+            return "「\(goal.name)」有一个定投计划还等着确认，点一下就好。"
         }
-        return "「" + goal.name + "」距离上次存入已经 \(info.days) 天了。"
+        return "「\(goal.name)」距离上次存入已经 \(info.days) 天了。"
     }
 }
 
