@@ -119,16 +119,26 @@ enum Theme {
     static let tabBarBottom = dyn(0xF1F6FD, 0x101A2C)
 
     // v2.3.3 视觉升级：渐变主卡 / 花钱卡 / 语义入口
-    static let heroA = Color(hex: 0x064E3B)
-    static let heroB = Color(hex: 0x047857)
-    static let heroC = Color(hex: 0x059669)
-    static let heroD = Color(hex: 0x10B981)
-    static let spendBgTop = dyn(0xFFE7CF, 0x3B2419)
-    static let spendBgMid = dyn(0xFFDEDA, 0x2C1D2B)
-    static let spendBgBottom = dyn(0xFFF1DE, 0x131C2E)
+    // v2.4.4：夜间精修（仅调 dark 分支，白天维持原样）
+    // 左卡「全部目标加起来」夜间从亮薄荷改为深邃暗翡翠-松绿（#0F5A45 → #0B3632 → #0D232A），不刺眼
+    static let heroA = dyn(0x064E3B, 0x0F5A45)
+    static let heroB = dyn(0x047857, 0x0C473C)
+    static let heroC = dyn(0x059669, 0x0B3632)
+    static let heroD = dyn(0x10B981, 0x0D232A)
+    // 夜间主卡顶部径向高光收敛为柔和的薄荷微光；白天仍是白色 0.30 高光
+    static let heroSheen = dyn(0xFFFFFF, 0x34D399, lightAlpha: 0.30, darkAlpha: 0.12)
+    static let heroTitle = dyn(0xFFFFFF, 0xA7F3D0, lightAlpha: 0.88, darkAlpha: 0.88)
+    static let heroNumber = dyn(0xFFFFFF, 0xF4FFF9)
+    static let heroCapsuleFill = dyn(0x032018, 0x000000, lightAlpha: 0.40, darkAlpha: 0.28)
+    static let heroCapsuleStroke = dyn(0xFFFFFF, 0x34D399, lightAlpha: 0.26, darkAlpha: 0.24)
+    static let heroCapsuleText = dyn(0xFFFFFF, 0xA7F3D0)
+    // 右卡「本月花出」夜间微调为暖铜琥珀（#38231B → #24191D → #171822），与左卡明暗体量 1:1
+    static let spendBgTop = dyn(0xFFE7CF, 0x38231B)
+    static let spendBgMid = dyn(0xFFDEDA, 0x24191D)
+    static let spendBgBottom = dyn(0xFFF1DE, 0x171822)
     static let spendLabel = dyn(0x9A3412, 0xFFD3B0)
-    static let spendTotal = dyn(0xC2410C, 0xFFB285)
-    static let spendLink = dyn(0xB93D0C, 0xFFAD82)
+    static let spendTotal = dyn(0xC2410C, 0xFDBA74)
+    static let spendLink = dyn(0xB93D0C, 0xFB923C)
     static let amberCardTop = dyn(0xFFF4D8, 0x3A2C14)
     static let amberCardBottom = dyn(0xFFE7C2, 0x131C2E)
     static let iceCardTop = dyn(0xE6F3FF, 0x16293F)
@@ -142,12 +152,14 @@ enum Theme {
     static let controlFillStrong = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.10)
     static let insetFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.045, darkAlpha: 0.20)
     // v2.4.1：目标卡 4 格指标条改用清亮的微透白玻璃底（白天微透白 / 夜间极淡白）
-    static let metricStripFill = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.55, darkAlpha: 0.06)
+    // v2.4.4：夜间微微提亮至 white 0.065，让数字块和底卡区分更明晰
+    static let metricStripFill = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.55, darkAlpha: 0.065)
     static let inputFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
     static let selectionRing = dyn(0x0F172A, 0xFFFFFF)
     static let toastBg = dyn(0xFFFFFF, 0x0A1C15, lightAlpha: 0.98, darkAlpha: 0.96)
     // v2.4.2：干净高质感卡片底与轻描边（零 GPU 离屏）：白天白 0.92 / 夜间 #141C2B
-    static let cardPanelFill = dyn(0xFFFFFF, 0x141C2B, lightAlpha: 0.92, darkAlpha: 1.0)
+    // v2.4.4：夜间卡面统一收敛到更干净的 #131B29，配 white 0.08 细腻白边
+    static let cardPanelFill = dyn(0xFFFFFF, 0x131B29, lightAlpha: 0.92, darkAlpha: 1.0)
     static let cardPanelStroke = dyn(0x000000, 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
     static let chipFill = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.07)
 
@@ -165,6 +177,10 @@ enum Theme {
     static let coral2 = dyn(0x9A3412, 0xF97316)
     static let need = dyn(0x1D4ED8, 0x60A5FA)
     static let needText = dyn(0x1D4ED8, 0x93C5FD)
+    // v2.4.4：夜间「轻松休息中」蓝色胶囊——更亮的冰蓝文字 + 更实的蓝底 + 清晰描边，一眼看清
+    static let restPillText = dyn(0x1D4ED8, 0xBFDBFE)
+    static let restPillFill = dyn(0x1D4ED8, 0x60A5FA, lightAlpha: 0.12, darkAlpha: 0.24)
+    static let restPillStroke = dyn(0x1D4ED8, 0x60A5FA, lightAlpha: 0.35, darkAlpha: 0.55)
     static let flex = dyn(0xA84B08, 0xFBBF24)
     static let want = dyn(0xBE123C, 0xFB7185)
     static let goldText = dyn(0xA84B08, 0xFCD34D)

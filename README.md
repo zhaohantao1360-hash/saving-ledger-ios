@@ -1,6 +1,18 @@
-# 存钱小账本（iOS / iPadOS v2.4.3）
+# 存钱小账本（iOS / iPadOS v2.4.4）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.4 新增（夜间精修 + 顶部双卡严格等高）
+
+按 iPhone 真机暗色截图做的两处精准修复，功能与数据格式不变（白天模式维持原样）：
+
+- **左右两张 Hero 卡片严格等高 + 「本月 +¥X」不折行**：`HomeView` 的两处双卡 `HStack` 加 `.fixedSize(horizontal: false, vertical: true)`，左右两张卡都加 `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)` 并让渐变背景撑满高度，任何字号 / 数字长度下左右底边严格齐平；卡片内部底部元素用 `Spacer(minLength: 6)` 对齐底边。主卡底部的 `本月 +¥X` 与 `🔥 连续 N 天` 胶囊改为 `ViewThatFits` 三档单行布局（标准字号 → 紧凑字号 → 10pt 极紧凑 + `minimumScaleFactor(0.75)` 兜底），全部 `.lineLimit(1)` + `.fixedSize(horizontal: true, vertical: false)`，彻底根绝「本月」/「+¥213」上下折两行的丑样。
+- **夜间模式质感精修（仅调 dark 分支）**：
+  - 左卡「全部目标加起来」夜间从偏亮的薄荷绿改为深邃暗翡翠-松绿渐变 `#0F5A45 → #0B3632 → #0D232A`，配柔和薄荷绿细高光描边 `#34D399` 0.32、大数字 `#F4FFF9`、标题柔薄荷 `#A7F3D0`、胶囊底色 `black 0.28` + 薄荷浅绿文字；顶部径向高光收敛为 `#34D399` 0.12，保留翡翠主角辨识度又不再刺眼。
+  - 右卡「本月花出」夜间微调为更暖的铜琥珀渐变 `#38231B → #24191D → #171822`，描边 `#FB923C` 0.28，主数字 `#FDBA74`、入口 `#FB923C`，与左卡明暗体量 1:1 平衡。
+  - 目标卡与卡片底夜间统一为干净的 `#131B29` 搭配 `white 0.08` 细腻白边；4 格指标条 `metricStripFill` 夜间微提亮至 `white 0.065`；小组件夜间背景同步收敛到 `#131B29` 底。
+  - 「轻松休息中」蓝色胶囊夜间改用更实的蓝底（`#60A5FA` 0.24）+ 更亮的冰蓝文字 `#BFDBFE` + 更清晰的蓝色描边（0.55），一眼看清；其它暗色小胶囊与本周回顾卡保持清爽柔和的低对比描边。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.4`、`CURRENT_PROJECT_VERSION = 15`；`Store.appVersionText` 兜底、「我的 → 关于」说明与本 README 同步更新；自动发布 Release `v2.4.4`。网页端无需改动。
 
 ## v2.4.3 新增（去顶部白条）
 
@@ -154,7 +166,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.3`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.4`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -165,4 +177,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.3 (14)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.4 (15)。

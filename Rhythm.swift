@@ -754,14 +754,19 @@ struct RhythmPillView: View {
 
     private var fg: Color {
         if kind == "ok" { return accent.color }
-        if kind == "rest" { return Theme.needText }
+        if kind == "rest" { return Theme.restPillText }
         return Theme.goldText
     }
 
     private var bg: Color {
         if kind == "ok" { return accent.tint(0.12) }
-        if kind == "rest" { return Theme.need.opacity(0.12) }
+        if kind == "rest" { return Theme.restPillFill }
         return Theme.gold.opacity(0.09)
+    }
+
+    private var pillStroke: Color {
+        if kind == "rest" { return Theme.restPillStroke }
+        return fg.opacity(0.35)
     }
 
     var body: some View {
@@ -772,7 +777,7 @@ struct RhythmPillView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(bg, in: Capsule())
-            .overlay(Capsule().stroke(fg.opacity(0.35), lineWidth: 1))
+            .overlay(Capsule().stroke(pillStroke, lineWidth: 1))
             .foregroundStyle(fg)
     }
 }

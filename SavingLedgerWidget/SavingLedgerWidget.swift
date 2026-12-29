@@ -60,22 +60,23 @@ struct WidgetPalette {
         let bgTopPair: (light: UInt32, dark: UInt32)
         let bgMidPair: (light: UInt32, dark: UInt32)
         let bgBottomPair: (light: UInt32, dark: UInt32)
+        // v2.4.4：夜间背景统一收敛到与 App 卡面（#131B29）一致的蓝黑底，避免各主题底部发黑发灰
         switch key {
         case "sky":
             pair = (0x1D4ED8, 0x60A5FA); hiPair = (0x1E40AF, 0x93C5FD)
-            bgTopPair = (0xE6F3FF, 0x16293F); bgMidPair = (0xF2F9FF, 0x111C30); bgBottomPair = (0xFFFFFF, 0x0D1526)
+            bgTopPair = (0xE6F3FF, 0x16293F); bgMidPair = (0xF2F9FF, 0x152238); bgBottomPair = (0xFFFFFF, 0x131B29)
         case "amber":
             pair = (0xA84B08, 0xFBBF24); hiPair = (0x92400E, 0xFDE68A)
-            bgTopPair = (0xFFF4D8, 0x3A2C14); bgMidPair = (0xFFF9EC, 0x1F1B18); bgBottomPair = (0xFFFFFF, 0x0D1526)
+            bgTopPair = (0xFFF4D8, 0x3A2C14); bgMidPair = (0xFFF9EC, 0x221E24); bgBottomPair = (0xFFFFFF, 0x131B29)
         case "violet":
             pair = (0x6D28D9, 0xA78BFA); hiPair = (0x5B21B6, 0xC4B5FD)
-            bgTopPair = (0xF3ECFF, 0x2B2145); bgMidPair = (0xFBF8FF, 0x161B33); bgBottomPair = (0xFFFFFF, 0x0D1526)
+            bgTopPair = (0xF3ECFF, 0x2B2145); bgMidPair = (0xFBF8FF, 0x1D1D37); bgBottomPair = (0xFFFFFF, 0x131B29)
         case "coral":
             pair = (0xA8380B, 0xFB923C); hiPair = (0x9A3412, 0xFDBA74)
-            bgTopPair = (0xFFE7CF, 0x3B2419); bgMidPair = (0xFFF3E8, 0x201A22); bgBottomPair = (0xFFFBF5, 0x0D1526)
+            bgTopPair = (0xFFE7CF, 0x38231B); bgMidPair = (0xFFF3E8, 0x24191D); bgBottomPair = (0xFFFBF5, 0x131B29)
         default:
             pair = (0x036B4C, 0x34D399); hiPair = (0x065F46, 0x6EE7B7)
-            bgTopPair = (0xE3F7EE, 0x0F2A26); bgMidPair = (0xF1FBF7, 0x0D1D22); bgBottomPair = (0xFFFFFF, 0x080D18)
+            bgTopPair = (0xE3F7EE, 0x0F302C); bgMidPair = (0xF1FBF7, 0x0D2529); bgBottomPair = (0xFFFFFF, 0x131B29)
         }
         return WidgetPalette(
             accent: widgetDyn(pair.light, pair.dark),

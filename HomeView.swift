@@ -4,6 +4,7 @@ struct HomeView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var router: AppRouter
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showNewGoal = false
 
     private var isRegular: Bool { hSize == .regular }
@@ -29,6 +30,7 @@ struct HomeView: View {
                                     heroCard
                                     spendCard
                                 }
+                                .fixedSize(horizontal: false, vertical: true)
                                 goalChips
                                 goalSection
                             }
@@ -45,6 +47,7 @@ struct HomeView: View {
                                 heroCard
                                 spendCard
                             }
+                            .fixedSize(horizontal: false, vertical: true)
                             goalChips
                             goalSection
                             RecordFormCard(form: store.form)
@@ -92,53 +95,36 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("全部目标加起来")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.white.opacity(0.88))
+                    .foregroundStyle(Theme.heroTitle)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Text(Money.s(store.totalActiveSaved))
                     .font(.system(size: isRegular ? 34 : 30, weight: .heavy, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Theme.heroNumber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                HStack(spacing: 8) {
-                    Text("本月 " + Money.signed(store.monthNetNow))
-                        .font(.caption.weight(.bold))
-                        .monospacedDigit()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color(hex: 0x032018).opacity(0.40), in: Capsule())
-                        .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
-                        .foregroundStyle(Color.white)
-                    if store.streakDays > 0 {
-                        Text("🔥 连续 \(store.streakDays) 天")
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color(hex: 0x032018).opacity(0.40), in: Capsule())
-                            .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
-                            .foregroundStyle(Color.white)
-                    } else {
-                        Text("\(store.activeGoals.count) 个目标")
-                            .font(.caption)
-                            .foregroundStyle(Color.white.opacity(0.86))
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
+                // v2.4.4：底部胶囊行推到底边，与右卡「花钱统计 ›」底边齐平
+                Spacer(minLength: 6)
+                heroCapsuleRow
             }
             .padding(16)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 ZStack {
                     LinearGradient(colors: [Theme.heroA, Theme.heroB, Theme.heroC, Theme.heroD],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
-                    RadialGradient(colors: [Color.white.opacity(0.30), .clear],
+                    RadialGradient(colors: [Theme.heroSheen, .clear],
                                    center: .topTrailing, startRadius: 4, endRadius: 150)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
             .overlay {
-                // v2.4.1：iOS 26+ 换成极克制的白色柔高光边，去掉原本生硬的彩色描边
-                if #available(iOS 26.0, *) {
+                // v2.4.4：夜间用柔和的薄荷绿细高光描边；白天维持原样（iOS 26+ 白色柔高光边 / 低版本薄荷边）
+                if colorScheme == .dark {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color(hex: 0x34D399).opacity(0.32), lineWidth: 1)
+                } else if #available(iOS 26.0, *) {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
                 } else {
@@ -148,11 +134,75 @@ struct HomeView: View {
             }
             // v2.3.5：全屏只保留 Hero 主卡这一处轻阴影
             .shadow(color: Theme.heroC.opacity(0.26), radius: 6, x: 0, y: 3)
-            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 118, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(PressButtonStyle(scale: 0.985))
+        // v2.4.4：左右两张 Hero 卡严格等高（HStack 已 fixedSize 纵向，卡片撑满该高度并顶部对齐）
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityLabel("全部目标加起来 " + Money.s(store.totalActiveSaved) + "，点按查看存钱统计")
+    }
+
+    // MARK: Hero 底部胶囊行 (v2.4.4：严格单行不折行)
+
+    /// 严格单行：先用标准字号，窄屏自动降一档更紧凑的字号，数字很长时最后一档允许月份胶囊轻微缩放兜底；
+    /// 任何情况下都不会再把「本月」和「+¥213」折成上下两行。
+    private var heroCapsuleRow: some View {
+        ViewThatFits(in: .horizontal) {
+            heroCapsuleRowContent(font: .caption.weight(.bold), hPad: 10, vPad: 5, spacing: 8, shrinkable: false)
+            heroCapsuleRowContent(font: .caption2.weight(.bold), hPad: 6, vPad: 4, spacing: 4, shrinkable: false)
+            heroCapsuleRowContent(font: .system(size: 10, weight: .bold), hPad: 5, vPad: 3.5, spacing: 3, shrinkable: true)
+        }
+    }
+
+    private func heroCapsuleRowContent(font: Font, hPad: CGFloat, vPad: CGFloat, spacing: CGFloat, shrinkable: Bool) -> some View {
+        HStack(spacing: spacing) {
+            heroMonthCapsule(font: font, hPad: hPad, vPad: vPad, shrinkable: shrinkable)
+            if store.streakDays > 0 {
+                Text("🔥 连续 \(store.streakDays) 天")
+                    .font(font)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, hPad)
+                    .padding(.vertical, vPad)
+                    .background(Theme.heroCapsuleFill, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.heroCapsuleStroke, lineWidth: 1))
+                    .foregroundStyle(Theme.heroCapsuleText)
+            } else {
+                Text("\(store.activeGoals.count) 个目标")
+                    .font(font)
+                    .foregroundStyle(Theme.heroTitle.opacity(0.92))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func heroMonthCapsule(font: Font, hPad: CGFloat, vPad: CGFloat, shrinkable: Bool) -> some View {
+        let title = Text("本月 " + Money.signed(store.monthNetNow))
+            .font(font)
+            .monospacedDigit()
+        if shrinkable {
+            title
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, hPad)
+                .padding(.vertical, vPad)
+                .background(Theme.heroCapsuleFill, in: Capsule())
+                .overlay(Capsule().stroke(Theme.heroCapsuleStroke, lineWidth: 1))
+                .foregroundStyle(Theme.heroCapsuleText)
+                .layoutPriority(1)
+        } else {
+            title
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, hPad)
+                .padding(.vertical, vPad)
+                .background(Theme.heroCapsuleFill, in: Capsule())
+                .overlay(Capsule().stroke(Theme.heroCapsuleStroke, lineWidth: 1))
+                .foregroundStyle(Theme.heroCapsuleText)
+        }
     }
 
     // MARK: Spend summary (v2.2: 本月花出 / 本周花出)
@@ -191,13 +241,15 @@ struct HomeView: View {
                     .foregroundStyle(Theme.spendLabel.opacity(0.92))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                // v2.4.4：底部入口推到底边，与左卡胶囊底边对齐
+                Spacer(minLength: 6)
                 Text("花钱统计 ›")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.spendLink)
                     .frame(minHeight: 22, alignment: .leading)
             }
             .padding(16)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 ZStack {
                     LinearGradient(colors: [Theme.spendBgTop, Theme.spendBgMid, Theme.spendBgBottom],
@@ -208,8 +260,11 @@ struct HomeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
             .overlay {
-                // v2.4.1：iOS 26+ 换成极克制的白色柔高光边，去掉原本偏暗的珊瑚色描边
-                if #available(iOS 26.0, *) {
+                // v2.4.4：夜间用暖铜橙细描边；白天维持原样（iOS 26+ 白色柔高光边 / 低版本珊瑚边）
+                if colorScheme == .dark {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color(hex: 0xFB923C).opacity(0.28), lineWidth: 1)
+                } else if #available(iOS 26.0, *) {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
                 } else {
@@ -218,10 +273,12 @@ struct HomeView: View {
                 }
             }
             // v2.3.5：去掉滚动列表里的离屏阴影，改用高对比描边衬出立体感
-            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 118, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(PressButtonStyle(scale: 0.985))
+        // v2.4.4：左右两张 Hero 卡严格等高（HStack 已 fixedSize 纵向，卡片撑满该高度并顶部对齐）
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityLabel("本月花出 " + Money.s(store.monthExpenseNow) + "，点按查看花钱统计")
     }
 
