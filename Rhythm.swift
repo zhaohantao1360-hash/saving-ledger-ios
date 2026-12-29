@@ -153,7 +153,8 @@ enum RhythmEngine {
 
     static func lastDepositDate(_ g: Goal, records: [LedgerRecord]) -> String {
         var last = ""
-        for r in records where r.goalId == g.id && !r.isOut {
+        let today = DayDate.todayStr()
+        for r in records where r.goalId == g.id && !r.isOut && r.date <= today {
             if r.date > last { last = r.date }
         }
         if !last.isEmpty { return last }
@@ -223,8 +224,9 @@ enum RhythmEngine {
     static func etaFromPace(rem: Double, perDay: Double) -> String {
         if rem <= 0 { return "已达成" }
         if perDay <= 0.01 { return "—" }
-        let days = Int(ceil(rem / perDay))
-        if days > 3650 { return "—" }
+        let daysRaw = ceil(rem / perDay)
+        if !daysRaw.isFinite || daysRaw > 3650 { return "—" }
+        let days = Int(daysRaw)
         let d = DayDate.addDays(days, from: Date())
         return DayDate.slashString(from: d)
     }
@@ -242,7 +244,7 @@ enum RhythmEngine {
         let savedAmount = LedgerStateV2.saved(of: g, in: records)
         if target <= 0 || savedAmount >= target { return 0 }
         let today = DayDate.todayStr()
-        let dates = records.filter { $0.goalId == g.id && !$0.date.isEmpty }.map { $0.date }.sorted()
+        let dates = records.filter { $0.goalId == g.id && !$0.date.isEmpty && $0.date <= today }.map { $0.date }.sorted()
         var windowDays = 30
         if let first = dates.first, let elapsed = DayDate.daysBetween(first, today) {
             windowDays = min(30, max(1, elapsed + 1))
@@ -250,7 +252,7 @@ enum RhythmEngine {
         let cutoff = DayDate.addDays(-(windowDays - 1), from: Date())
         let cutoffStr = DayDate.string(from: cutoff)
         var net = 0.0
-        for r in records where r.goalId == g.id && r.date >= cutoffStr {
+        for r in records where r.goalId == g.id && r.date >= cutoffStr && r.date <= today {
             net += r.isOut ? -r.amount : r.amount
         }
         return net / Double(windowDays)
@@ -258,7 +260,7 @@ enum RhythmEngine {
 
     static func adjustRange(goal: Goal, mode: String) -> (base: Double, min: Double, max: Double) {
         if mode == "target" {
-            let base = max(1, goal.target > 0 ? goal.target : 1000)
+            let base = goal.target > 0 ? goal.target : 1000
             return (base, 50, 150)
         }
         var base = goal.rhythmAmount ?? 0
@@ -311,7 +313,7 @@ enum RhythmEngine {
         let start = DayDate.weekStartStr()
         let startDate = DayDate.date(from: start)
         let endDate = DayDate.addDays(6, from: startDate)
-        let end = DayDate.string(from: endDate)
+        let end = min(DayDate.string(from: endDate), DayDate.todayStr())
         let ins = state.records.filter { !$0.isOut && $0.date >= start && $0.date <= end }
         let outs = state.records.filter { $0.isOut && $0.date >= start && $0.date <= end }
         let exps = state.expenses.filter { $0.date >= start && $0.date <= end }
@@ -330,6 +332,7 @@ struct CompleteSheetTarget: Identifiable, Equatable {
 struct GoalCarryRequest: Identifiable, Equatable {
     let id = UUID()
     let carry: Double
+    var sourceGoalId: String = ""
 }
 
 @MainActor
@@ -389,16 +392,21 @@ extension Store {
 
     func weeklyCut(_ pct: Int) {
         guard let idx = state.goals.firstIndex(where: { $0.id == state.activeGoalId && !$0.archived }) ?? state.goals.firstIndex(where: { !$0.archived }) else { return }
+        guard state.goals[idx].status != "completed" else {
+            weeklyAdviceOpen = false
+            showToast("这个目标已经完成啦，不用再调节奏")
+            return
+        }
         var s = state
         var g = s.goals[idx]
         let factor = 1.0 - Double(pct) / 100.0
         if let ra = g.rhythmAmount, ra > 0 {
-            g.rhythmAmount = max(1, Money.round2(ra * factor))
+            g.rhythmAmount = max(0.01, Money.round2(ra * factor))
             s.goals[idx] = g
             state = s
             showToast("节奏已调低 \(pct)% · " + GoalMeta.rhythmLabel(g.rhythm) + " " + Money.s(g.rhythmAmount ?? 0))
         } else if g.target > 0 {
-            g.target = max(1, Money.round2(g.target * factor))
+            g.target = max(0.01, Money.round2(g.target * factor))
             s.goals[idx] = g
             state = s
             showToast("目标已调低 \(pct)% · " + Money.s(g.target))
@@ -409,12 +417,16 @@ extension Store {
 
     func weeklyNextWeek() {
         guard let idx = state.goals.firstIndex(where: { $0.id == state.activeGoalId && !$0.archived }) ?? state.goals.firstIndex(where: { !$0.archived }) else { return }
+        guard state.goals[idx].status != "completed" else {
+            weeklyAdviceOpen = false
+            showToast("这个目标已经完成啦")
+            return
+        }
         var s = state
         let target = DayDate.addDays(7, from: Date())
         let until = DayDate.string(from: target)
         s.goals[idx].pausedUntil = until
         s.goals[idx].snoozeUntil = until
-        if s.goals[idx].status == "completed" { s.goals[idx].status = "active" }
         state = s
         weeklyAdviceOpen = false
         showToast("好，下周再慢慢开始 🌱")
@@ -422,6 +434,11 @@ extension Store {
 
     func weeklyPause() {
         guard let idx = state.goals.firstIndex(where: { $0.id == state.activeGoalId && !$0.archived }) ?? state.goals.firstIndex(where: { !$0.archived }) else { return }
+        guard state.goals[idx].status != "completed" else {
+            weeklyAdviceOpen = false
+            showToast("这个目标已经完成啦")
+            return
+        }
         var s = state
         let until = DayDate.string(from: DayDate.addDays(7, from: Date()))
         s.goals[idx].status = "paused"
@@ -443,11 +460,11 @@ extension Store {
 
     func recoveryNextWeek(_ id: String) {
         guard let idx = state.goals.firstIndex(where: { $0.id == id }) else { return }
+        guard state.goals[idx].status != "completed" else { return }
         var s = state
         let until = DayDate.string(from: DayDate.addDays(7, from: Date()))
         s.goals[idx].pausedUntil = until
         s.goals[idx].snoozeUntil = until
-        if s.goals[idx].status == "completed" { s.goals[idx].status = "active" }
         state = s
         showToast("已顺延到下周，慢慢来 🌱")
     }
@@ -479,7 +496,10 @@ extension Store {
         var s = state
         var g = s.goals[idx]
         let res = RhythmEngine.adjustCompute(goal: g, records: s.records, mode: mode, pct: pct)
-        guard res.value > 0 else { return }
+        guard res.value >= 0.01 else {
+            showToast("调得太小了，至少 ¥0.01")
+            return
+        }
         if mode == "target" {
             g.target = Money.round2(res.value)
             s.goals[idx] = g
@@ -1268,7 +1288,7 @@ struct CompleteExitsSheet: View {
                         exitButton(icon: "🌱", title: "接力新目标", subtitle: overflow > 0 ? "多存的 " + Money.s(overflow) + " 直接结转进新目标" : "把这份劲头接到下一个目标", tint: Theme.mint) {
                             let carried = store.completeNextCarry(g.id)
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                                store.newGoalCarry = GoalCarryRequest(carry: carried)
+                                store.newGoalCarry = GoalCarryRequest(carry: carried, sourceGoalId: g.id)
                             }
                         }
                         exitButton(icon: "😌", title: "先歇会儿", subtitle: "标记完成，收起进度压力", tint: Theme.subtext) {

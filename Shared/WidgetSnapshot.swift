@@ -69,18 +69,22 @@ enum WidgetSharedStore {
         containerURL()?.appendingPathComponent(snapshotFileName)
     }
 
-    /// 读取顺序：App Group 容器里的 widget-snapshot.json → UserDefaults(suiteName:) 里的同一份 JSON。
+    /// 文件与 UserDefaults 双写双读，取 updatedAt 更新的一份：
+    /// 某次文件写失败时，旧文件不能长期盖住 UserDefaults 里的新快照。
     static func load() -> WidgetSnapshot? {
+        var candidates: [WidgetSnapshot] = []
         if let url = snapshotURL(), let data = try? Data(contentsOf: url),
            let snap = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) {
-            return snap
+            candidates.append(snap)
         }
         if let defaults = UserDefaults(suiteName: appGroupID),
            let data = defaults.data(forKey: snapshotKey),
            let snap = try? JSONDecoder().decode(WidgetSnapshot.self, from: data) {
-            return snap
+            candidates.append(snap)
         }
-        return nil
+        // 时钟拨快时写的未来时间戳不能长期盖住新快照，比较时钳到现在附近
+        let cap = Date().timeIntervalSince1970 + 300
+        return candidates.max(by: { min($0.updatedAt, cap) < min($1.updatedAt, cap) })
     }
 
     /// 同时写容器文件和 UserDefaults，任何一边可用就行；两边都不可用时返回 false。

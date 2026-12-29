@@ -7,6 +7,7 @@ import Speech
 
 final class VoiceRecorder: NSObject, ObservableObject {
     @Published var isListening = false
+    @Published var isStarting = false
     @Published var transcript = ""
     @Published var statusText = ""
     @Published var errorText: String? = nil
@@ -15,65 +16,89 @@ final class VoiceRecorder: NSObject, ObservableObject {
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    private var finished = false
+    /// 会话代次：取消/重开后，上一会话迟到的授权与识别回调一律作废，防止串话
+    private var sessionID = 0
     var onFinal: ((String) -> Void)?
 
     var isSupported: Bool { recognizer != nil }
 
     func toggle() {
-        if isListening { stopAndFinish() } else { start() }
+        if isListening { stopAndFinish() } else if !isStarting { start() }
     }
 
     func start() {
         stop()
+        sessionID += 1
+        let sid = sessionID
+        finished = false
+        isStarting = true
         errorText = nil
         transcript = ""
         statusText = ""
         guard let recognizer = recognizer else {
+            isStarting = false
             errorText = "这台设备暂时不支持中文语音识别，请直接在下面输入一句话点「解析」。"
             return
         }
         guard recognizer.isAvailable else {
+            isStarting = false
             errorText = "中文语音识别暂时不可用，请稍后再试，或直接输入一句话点「解析」。"
             return
         }
         SFSpeechRecognizer.requestAuthorization { [weak self] auth in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.sessionID == sid else { return }
                 if auth == .authorized {
-                    self.requestMic()
+                    self.requestMic(sid)
                 } else {
+                    self.isStarting = false
                     self.errorText = "没有语音识别权限。请到 设置 → 隐私 → 语音识别 里允许「存钱」；也可以直接输入一句话点「解析」。"
                 }
             }
         }
     }
 
-    private func requestMic() {
+    private func requestMic(_ sid: Int) {
         AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.sessionID == sid else { return }
                 if granted {
-                    self.beginRecording()
+                    self.beginRecording(sid)
                 } else {
+                    self.isStarting = false
                     self.errorText = "没有麦克风权限。请到 设置 → 隐私 → 麦克风 里允许「存钱」；也可以直接输入一句话点「解析」。"
                 }
             }
         }
     }
 
-    private func beginRecording() {
-        guard let recognizer = recognizer else { return }
+    private func beginRecording(_ sid: Int) {
+        guard sessionID == sid, let recognizer = recognizer else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
 
+            // 界面承诺「不上传语音」：只用端侧识别，不支持就明确报错走打字
+            guard recognizer.supportsOnDeviceRecognition else {
+                errorText = "这台设备不支持本地语音识别，请直接在下面输入一句话点「解析」。"
+                stop()
+                return
+            }
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
+            req.requiresOnDeviceRecognition = true
             request = req
 
             let inputNode = audioEngine.inputNode
             let format = inputNode.outputFormat(forBus: 0)
+            // 异常路由下格式可能为 0，installTap 会抛 ObjC 异常直接崩溃，先挡住
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                errorText = "麦克风暂时不可用，请检查是否被占用，或直接输入一句话点「解析」。"
+                stop()
+                return
+            }
             inputNode.removeTap(onBus: 0)
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 req.append(buffer)
@@ -81,11 +106,12 @@ final class VoiceRecorder: NSObject, ObservableObject {
             audioEngine.prepare()
             try audioEngine.start()
 
+            isStarting = false
             isListening = true
             statusText = "正在听，请说一句话…"
             task = recognizer.recognitionTask(with: req) { [weak self] result, error in
                 DispatchQueue.main.async {
-                    guard let self = self else { return }
+                    guard let self = self, self.sessionID == sid else { return }
                     if let result = result {
                         let text = result.bestTranscription.formattedString
                         if !text.isEmpty {
@@ -123,6 +149,9 @@ final class VoiceRecorder: NSObject, ObservableObject {
     }
 
     private func finish(with text: String) {
+        // cancel 后识别回调可能再进来，防 onFinal 重复触发
+        guard !finished else { return }
+        finished = true
         let finalText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         stop()
         if !finalText.isEmpty {
@@ -133,15 +162,19 @@ final class VoiceRecorder: NSObject, ObservableObject {
     }
 
     func stop() {
+        // 取消后已排队的识别回调不能再 finish（start 里会在 stop 后重置 finished）
+        finished = true
+        isStarting = false
         if audioEngine.isRunning {
             audioEngine.stop()
-            audioEngine.inputNode.removeTap(onBus: 0)
         }
+        audioEngine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
         task?.cancel()
         task = nil
         request = nil
         isListening = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 
@@ -496,15 +529,16 @@ struct ExpenseStatsView: View {
     }
 
     private func pctText(_ p: Double) -> String {
-        let v = p.isFinite ? p : 0
+        let v = p.isFinite ? min(99999, max(-99999, p)) : 0
         let r = (v * 10).rounded() / 10
         if r == r.rounded() { return String(Int(r)) + "%" }
         return String(format: "%.1f%%", r)
     }
 
     private func savingsNet(_ start: String, _ end: String) -> Double {
+        let cappedEnd = min(end, DayDate.todayStr())
         var s = 0.0
-        for r in store.state.records where r.date >= start && r.date <= end {
+        for r in store.state.records where r.date >= start && r.date <= cappedEnd {
             s += r.isOut ? -r.amount : r.amount
         }
         return Money.round2(s)
@@ -919,8 +953,10 @@ struct ExpenseStatsView: View {
                 Text("支出明细").font(.headline).foregroundStyle(Theme.text)
                 Spacer()
                 Button {
+                    store.resetExpenseDraft(keepCategory: false)
                     store.setRecordMode("expense")
                     router.tab = .home
+                    router.recordFocusTick += 1
                 } label: {
                     Text("＋ 记一笔花钱")
                         .font(.footnote.weight(.semibold))
@@ -1151,7 +1187,7 @@ struct ExpenseCategoryView: View {
                             Capsule().fill(Theme.barTrack)
                             Capsule()
                                 .fill(colors[idx % colors.count])
-                                .frame(width: max(0, min(1, row.pct / 100)) * geo.size.width)
+                                .frame(width: (row.pct.isFinite ? max(0, min(1, row.pct / 100)) : 0) * geo.size.width)
                         }
                     }
                     .frame(height: 8)
@@ -1164,7 +1200,7 @@ struct ExpenseCategoryView: View {
     }
 
     private func pctText(_ p: Double) -> String {
-        let safe = p.isFinite ? p : 0
+        let safe = p.isFinite ? min(99999, max(-99999, p)) : 0
         let r = (safe * 10).rounded() / 10
         if r == r.rounded() { return String(Int(r)) + "%" }
         return String(format: "%.1f%%", r)
@@ -1197,7 +1233,8 @@ struct NecessityBreakdownView: View {
             GeometryReader { geo in
                 HStack(spacing: 0) {
                     ForEach(items, id: \.key) { it in
-                        let p = max(0, min(100, pct(it.key)))
+                        let rawP = pct(it.key)
+                        let p = rawP.isFinite ? max(0, min(100, rawP)) : 0
                         Rectangle()
                             .fill(it.color)
                             .frame(width: geo.size.width * CGFloat(p / 100))
@@ -1232,7 +1269,7 @@ struct NecessityBreakdownView: View {
     }
 
     private func pctText(_ p: Double) -> String {
-        let safe = p.isFinite ? p : 0
+        let safe = p.isFinite ? min(99999, max(-99999, p)) : 0
         let r = (safe * 10).rounded() / 10
         if r == r.rounded() { return String(Int(r)) + "%" }
         return String(format: "%.1f%%", r)
@@ -1252,6 +1289,7 @@ struct ExpenseEditorView: View {
     @State private var date = Date()
     @State private var note = ""
     @State private var loaded = false
+    @State private var isLoading = false
     @State private var showDeleteConfirm = false
 
     var body: some View {
@@ -1266,6 +1304,8 @@ struct ExpenseEditorView: View {
                         }
                     }
                     .onChange(of: category) { newValue in
+                        // load() 回填分类时不要把手动设置的属性覆盖成默认值
+                        guard !isLoading else { return }
                         necessity = LedgerExpenseCats.defaultNecessity(newValue)
                     }
                     Picker("属性", selection: $necessity) {
@@ -1317,17 +1357,19 @@ struct ExpenseEditorView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
+        isLoading = true
         amountText = Money.plain(expense.amount)
         category = expense.category
         necessity = expense.necessity
         date = DayDate.parse(expense.date) ?? Date()
         note = expense.note
+        DispatchQueue.main.async { isLoading = false }
     }
 
     private func save() {
         let amt = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-        guard amt > 0 else {
-            store.showToast("金额要大于 0")
+        guard amt.isFinite, amt >= 0.01, amt <= Money.maxAmount else {
+            store.showToast("金额要在 ¥0.01 到一万亿之间")
             return
         }
         var e = expense
@@ -1392,8 +1434,8 @@ struct BudgetEditorView: View {
             dismiss()
             return
         }
-        guard let v = Double(t), v > 0 else {
-            store.showToast("预算要大于 0")
+        guard let v = Double(t), v.isFinite, v >= 0.01, v <= Money.maxAmount else {
+            store.showToast("预算要在 ¥0.01 到一万亿之间")
             return
         }
         store.setMonthlyExpenseBudget(v)

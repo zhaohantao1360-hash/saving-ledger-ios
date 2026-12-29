@@ -300,8 +300,14 @@ struct ChallengeView: View {
 
             LazyVGrid(columns: gridColumns365, spacing: 3) {
                 ForEach(1...365, id: \.self) { n in
-                    DayCellView(n: n, done: store.isDayDone(n), picked: store.todayPick == n)
-                        .onTapGesture { store.toggle365(n) }
+                    Button {
+                        store.toggle365(n)
+                    } label: {
+                        DayCellView(n: n, done: store.isDayDone(n), picked: store.todayPick == n)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("存下 ¥\(n)" + (store.isDayDone(n) ? "，已完成" : (store.todayPick == n ? "，今天抽中" : "，未完成")))
+                    .accessibilityAddTraits(store.isDayDone(n) ? AccessibilityTraits.isSelected : AccessibilityTraits())
                 }
             }
         }
@@ -408,6 +414,8 @@ struct WeekCellView: View {
             .foregroundStyle(done ? Theme.gold : Theme.text.opacity(0.85))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("第 \(week) 周，存 ¥\(week * 10)" + (done ? "，已完成" : "，未完成"))
+        .accessibilityAddTraits(done ? AccessibilityTraits.isSelected : AccessibilityTraits())
     }
 }
 

@@ -33,6 +33,7 @@ struct CooldownSectionView: View {
         .onAppear { syncGoal() }
         .onChange(of: store.state.activeGoalId) { _ in syncGoal() }
         .onChange(of: store.state.goals.count) { _ in syncGoal() }
+        .onChange(of: store.activeGoals.count) { _ in syncGoal() }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

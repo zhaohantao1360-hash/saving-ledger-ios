@@ -39,7 +39,8 @@ struct StatsView: View {
         let baseMonth = comps.month ?? 1
 
         var totals: [String: (dep: Double, out: Double)] = [:]
-        for r in store.state.records {
+        let today = DayDate.todayStr()
+        for r in store.state.records where r.date <= today {
             let key = DayDate.monthKey(r.date)
             guard key.count == 7 else { continue }
             var t = totals[key] ?? (0, 0)
@@ -70,7 +71,7 @@ struct StatsView: View {
 
     private var cumPoints: [CumPoint] {
         var byDate: [String: Double] = [:]
-        for r in store.state.records where DayDate.isValid(r.date) {
+        for r in store.state.records where DayDate.isValid(r.date) && r.date <= DayDate.todayStr() {
             byDate[r.date, default: 0] += r.isOut ? -r.amount : r.amount
         }
         let dates = byDate.keys.sorted()
@@ -463,7 +464,7 @@ struct CategoryBreakdownView: View {
                                 Capsule().fill(Theme.barTrack)
                                 Capsule()
                                     .fill(colors[idx % colors.count])
-                                    .frame(width: max(0, min(1, row.pct / 100)) * geo.size.width)
+                                    .frame(width: (row.pct.isFinite ? max(0, min(1, row.pct / 100)) : 0) * geo.size.width)
                             }
                         }
                         .frame(height: 8)
@@ -477,7 +478,7 @@ struct CategoryBreakdownView: View {
     }
 
     private func pctText(_ p: Double) -> String {
-        let safe = p.isFinite ? p : 0
+        let safe = p.isFinite ? min(99999, max(-99999, p)) : 0
         return safe >= 10 ? String(format: "%.0f%%", safe) : String(format: "%.1f%%", safe)
     }
 }
