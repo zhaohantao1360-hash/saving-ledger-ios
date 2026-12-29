@@ -635,23 +635,40 @@ final class Store: ObservableObject {
         return ok
     }
 
-    func updateRecord(_ rec: LedgerRecord) {
-        guard let idx = state.records.firstIndex(where: { $0.id == rec.id }) else { return }
+    /// 返回 true 表示已保存；被拒绝时返回 false，调用方不要关掉编辑页。
+    @discardableResult
+    func updateRecord(_ rec: LedgerRecord) -> Bool {
+        guard let idx = state.records.firstIndex(where: { $0.id == rec.id }) else { return false }
         var clean = rec
         clean.amount = Money.round2(abs(rec.amount))
         guard clean.amount > 0 else {
             showToast("金额至少 ¥0.01")
-            return
+            return false
         }
         // 不许把记录移进已归档目标（与 addRecord 口径一致）；原本就在该目标的编辑不受影响
         if clean.goalId != state.records[idx].goalId, let g = goal(clean.goalId), g.archived {
             showToast("「\(g.name)」已归档，先恢复再移入")
-            return
+            return false
         }
         var s = state
         s.records[idx] = clean
+        // 与 addRecord 的取出限制同口径：改完后涉及的目标余额不能比改之前更负
+        // （把存入改成取出、改大金额、换目标都可能让余额变成负数）
+        let oldGoalId = state.records[idx].goalId
+        var touched = [oldGoalId]
+        if clean.goalId != oldGoalId { touched.append(clean.goalId) }
+        for gid in touched {
+            guard let g = goal(gid) else { continue }
+            let before = LedgerStateV2.saved(of: g, in: state.records)
+            let after = LedgerStateV2.saved(of: g, in: s.records)
+            if after < -0.005 && after < before - 0.005 {
+                showToast("改完后「\(g.name)」会变成负数，请先调整金额或类型")
+                return false
+            }
+        }
         state = s
         showToast("已保存")
+        return true
     }
 
     func deleteRecord(_ id: String) {
@@ -1306,15 +1323,7 @@ final class Store: ObservableObject {
     }
 
     static func csvCell(_ value: String) -> String {
-        // 防 CSV 公式注入：以 = + - @ 开头的备注/分类在 Excel 里会被当公式执行
-        var v = value
-        if let first = v.first, "=+-@\t\r".contains(first) {
-            v = "'" + v
-        }
-        if v.contains(",") || v.contains("\"") || v.contains("\n") || v.contains("\r") {
-            return "\"" + v.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-        }
-        return v
+        CSVSanitizer.cell(value)
     }
 
     func parseImport(data: Data) -> Result<LedgerStateV2, ImportError> {
@@ -1411,8 +1420,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.4.6"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "17"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.4.7"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "18"
         return "v\(short) (\(build))"
     }
 }

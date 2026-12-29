@@ -1,6 +1,14 @@
-# 存钱小账本（iOS / iPadOS v2.4.6）
+# 存钱小账本（iOS / iPadOS v2.4.7）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.7 新增（合入 PR #2 CSV 导出公式注入边界 + PR #3 编辑记录余额校验）
+
+合入外部 AI 提的两份 PR（PR #2、PR #3），功能与数据格式不变，不回退 v2.4.6 / v2.4.5 / v2.4.4 / v2.4.3 / v2.4.2 任何修复与视觉改动；`.github/workflows/ios.yml` 未改动。
+
+- **编辑记录时检查目标余额（PR #3）**：`Store.updateRecord` 改为返回 `Bool`（`@discardableResult`）。把存入改成取出、把金额改大、或把记录换到另一个目标时，若改完后原目标或新目标的余额变成负数且比改之前更负，就拒绝保存并提示「改完后「…」会变成负数，请先调整金额或类型」；已经为负的旧数据照常可编辑（口径与 `addRecord` 的取出限制一致）。`RecordEditorView.save()` 只在保存成功时才 `dismiss()`；因为编辑页是独立 sheet，根视图的 Toast 会被盖住，拒绝原因改为直接显示在编辑页表单里（金额超范围也一样）。
+- **CSV 导出防公式注入边界（PR #2）**：抽出 `CSVSanitizer.swift`（加入 `project.yml` 主 App target，并附 `ci/CSVSanitizerTests.swift` 可 `swiftc` 跑的轻量单测；未改 workflow，单测不在 Actions 里跑，本地验证命令：`swiftc CSVSanitizer.swift ci/CSVSanitizerTests.swift -o /tmp/csv-test && /tmp/csv-test`），`Store.csvCell` 委托 `CSVSanitizer.cell`。以 `=` `+` `-` `@`、全角 `＝` `＋` `－` `＠`、Tab / CR / LF 开头，以及前导空白后接公式标记的单元格，都会先加 `'` 文本前缀，再做逗号 / 引号 / 换行的 CSV 转义。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.7`、`CURRENT_PROJECT_VERSION = 18`；`Store.appVersionText` 兜底、「我的 → 关于」说明与本 README 同步更新；自动发布 Release `v2.4.7`。网页端无需改动。
 
 ## v2.4.6 新增（「挑战 → 我的」切页流畅补丁）
 
@@ -192,7 +200,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.6`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.7`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -203,4 +211,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.6 (17)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.7 (18)。

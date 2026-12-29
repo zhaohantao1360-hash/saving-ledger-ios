@@ -1463,6 +1463,8 @@ struct RecordEditorView: View {
     @State private var goalId = ""
     @State private var loaded = false
     @State private var isLoading = false
+    /// v2.4.7：编辑页是独立 sheet，根视图的 Toast 会被盖住，拒绝保存的原因直接显示在表单里
+    @State private var saveError: String?
 
     private var categoryOptions: [String] {
         var opts = LedgerCats.forType(type)
@@ -1509,6 +1511,12 @@ struct RecordEditorView: View {
                             }
                         }
                     }
+                    if let saveError = saveError {
+                        Text(saveError)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 Section {
@@ -1554,9 +1562,12 @@ struct RecordEditorView: View {
     }
 
     private func save() {
+        saveError = nil
         let amt = Double(amountText.trimmingCharacters(in: .whitespaces)) ?? 0
         guard amt.isFinite, amt >= 0.01, amt <= Money.maxAmount else {
-            store.showToast("金额要在 ¥0.01 到一万亿之间")
+            let msg = "金额要在 ¥0.01 到一万亿之间"
+            store.showToast(msg)
+            saveError = msg
             return
         }
         let dateStr = DayDate.string(from: date)
@@ -1570,8 +1581,11 @@ struct RecordEditorView: View {
         if goalOptions.count > 1 && !goalId.isEmpty {
             rec.goalId = goalId
         }
-        store.updateRecord(rec)
-        dismiss()
+        if store.updateRecord(rec) {
+            dismiss()
+        } else {
+            saveError = store.toast?.text ?? "这条修改保存不了，请检查金额、类型和目标"
+        }
     }
 }
 
