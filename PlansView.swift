@@ -436,12 +436,15 @@ struct PlanEditorView: View {
     private let dowNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
     private var goalOptions: [Goal] {
-        store.state.goals.sorted { a, b in
-            let aa = a.archived ? 1 : 0
-            let bb = b.archived ? 1 : 0
-            if aa != bb { return aa < bb }
-            return a.createdAt < b.createdAt
-        }
+        // 新计划只能存入未归档目标；编辑已有计划时保留它当前的目标（哪怕已归档）以便改走
+        store.state.goals
+            .filter { !$0.archived || $0.id == plan?.goalId }
+            .sorted { a, b in
+                let aa = a.archived ? 1 : 0
+                let bb = b.archived ? 1 : 0
+                if aa != bb { return aa < bb }
+                return a.createdAt < b.createdAt
+            }
     }
 
     var body: some View {
@@ -550,11 +553,12 @@ struct PlanEditorView: View {
 
     private func save() {
         let trimmedAmount = amountText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let amt = Money.round2(Double(trimmedAmount) ?? 0)
-        guard amt > 0 else {
-            store.showToast("金额要大于 0")
+        let amtRaw = Double(trimmedAmount) ?? 0
+        guard amtRaw.isFinite, amtRaw >= 0.01, amtRaw <= Money.maxAmount else {
+            store.showToast("金额要在 ¥0.01 到一万亿之间")
             return
         }
+        let amt = Money.round2(amtRaw)
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalTitle = cleanTitle.isEmpty ? "定投计划" : String(cleanTitle.prefix(20))
         let gid = goalId.isEmpty ? (store.currentGoal?.id ?? goalOptions.first?.id ?? "") : goalId

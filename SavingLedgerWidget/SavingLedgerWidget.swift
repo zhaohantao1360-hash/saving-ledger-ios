@@ -10,6 +10,25 @@ struct SavingLedgerEntry: TimelineEntry {
 }
 
 struct SavingLedgerProvider: TimelineProvider {
+    /// 快照是主 App 同步那一刻的值：跨月后「本月花出」应归零，
+    /// 快照超过一天没更新时连签天数已不可信，一并清零，避免小组件长期显示旧账。
+    static func adjusted(_ snap: WidgetSnapshot?) -> WidgetSnapshot? {
+        guard var s = snap, s.updatedAt > 0 else { return snap }
+        let cal = Calendar(identifier: .gregorian)
+        let updated = Date(timeIntervalSince1970: s.updatedAt)
+        let now = Date()
+        let u = cal.dateComponents([.year, .month], from: updated)
+        let n = cal.dateComponents([.year, .month], from: now)
+        if u.year != n.year || u.month != n.month {
+            s.monthSpent = 0
+        }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: updated), to: cal.startOfDay(for: now)).day ?? 0
+        if days > 1 {
+            s.streakDays = 0
+        }
+        return s
+    }
+
     func placeholder(in context: Context) -> SavingLedgerEntry {
         SavingLedgerEntry(date: Date(), snapshot: WidgetSnapshot.sample)
     }
@@ -18,12 +37,12 @@ struct SavingLedgerProvider: TimelineProvider {
         if context.isPreview {
             completion(SavingLedgerEntry(date: Date(), snapshot: WidgetSnapshot.sample))
         } else {
-            completion(SavingLedgerEntry(date: Date(), snapshot: WidgetSharedStore.load()))
+            completion(SavingLedgerEntry(date: Date(), snapshot: Self.adjusted(WidgetSharedStore.load())))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SavingLedgerEntry>) -> Void) {
-        let entry = SavingLedgerEntry(date: Date(), snapshot: WidgetSharedStore.load())
+        let entry = SavingLedgerEntry(date: Date(), snapshot: Self.adjusted(WidgetSharedStore.load()))
         let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
@@ -590,7 +609,8 @@ struct SavingLedgerWidgetEntryView: View {
         WidgetPalette.forAccent(entry.snapshot?.goal?.accent ?? "mint")
     }
 
-    var body: some View {
+    @ViewBuilder
+    private var content: some View {
         Group {
             if family == .systemMedium {
                 MediumWidgetView(snapshot: entry.snapshot, palette: palette)
@@ -600,6 +620,18 @@ struct SavingLedgerWidgetEntryView: View {
         }
         .widgetContainerBackground { WidgetBackdrop(palette: palette) }
         .widgetURL(URL(string: "savingledger://home"))
+    }
+
+    var body: some View {
+        // 应用主 App 里固定的外观（白天/夜间），跟随系统时不覆盖
+        switch entry.snapshot?.themeMode {
+        case "dark":
+            content.environment(\.colorScheme, .dark)
+        case "light":
+            content.environment(\.colorScheme, .light)
+        default:
+            content
+        }
     }
 }
 
@@ -616,6 +648,7 @@ struct SavingLedgerAccessoryEntryView: View {
             }
         }
         .widgetClearBackground()
+        .widgetURL(URL(string: "savingledger://home"))
     }
 }
 

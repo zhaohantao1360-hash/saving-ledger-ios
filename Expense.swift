@@ -172,22 +172,39 @@ enum VoiceLedgerParser {
         if parts.count > 1 {
             let intVal = parts[0].isEmpty ? 0 : cnToNumber(parts[0])
             var frac = ""
+            var rest = ""
             for ch in parts[1] {
                 let d = cnDigit(ch)
-                if d >= 0 { frac += String(d) } else { break }
+                if d >= 0 && rest.isEmpty {
+                    frac += String(d)
+                } else {
+                    rest.append(ch)
+                }
             }
-            return intVal + (frac.isEmpty ? 0 : (Double("0." + frac) ?? 0))
+            var value = intVal + (frac.isEmpty ? 0 : (Double("0." + frac) ?? 0))
+            // 「一点五万」= 1.5 × 10000：小数位后面的单位要乘上
+            if let unitCh = rest.first {
+                switch unitCh {
+                case "万": value *= 10000
+                case "千": value *= 1000
+                case "百": value *= 100
+                case "十": value *= 10
+                default: break
+                }
+            }
+            return value
         }
-        var total = 0, section = 0, num = 0
-        var hasNum = false, lastUnit = 1, zeroSeen = false
+        // 用 Double 累加，避免「一万万万…」这类输入让 Int 溢出崩溃
+        var total = 0.0, section = 0.0, num = 0.0
+        var hasNum = false, lastUnit = 1.0, zeroSeen = false
         for ch in str {
             let d = cnDigit(ch)
             if d >= 0 {
                 if d == 0 { zeroSeen = true }
-                num = d
+                num = Double(d)
                 hasNum = true
             } else if ch == "十" || ch == "百" || ch == "千" {
-                let u = ch == "十" ? 10 : (ch == "百" ? 100 : 1000)
+                let u: Double = ch == "十" ? 10 : (ch == "百" ? 100 : 1000)
                 if !hasNum { num = 1 }
                 section += num * u
                 num = 0
@@ -203,6 +220,7 @@ enum VoiceLedgerParser {
                 lastUnit = 10000
                 zeroSeen = false
             }
+            if total > 1e15 { return total }
         }
         if hasNum {
             if zeroSeen { section += num }
@@ -210,7 +228,7 @@ enum VoiceLedgerParser {
             else if lastUnit >= 100 && section > 0 { section += num * (lastUnit / 10) }
             else { section += num }
         }
-        return Double(total + section)
+        return total + section
     }
 
     // MARK: Parse
@@ -266,14 +284,30 @@ enum VoiceLedgerParser {
                 dateHit = true
             }
         }
+        if !dateHit, let m = groups("(\\d{4})年(\\d{1,2})月(\\d{1,2})[日号]?", in: rest),
+           let yys = m[1], let mms = m[2], let dds = m[3],
+           let yy = Int(yys), let mm = Int(mms), let dd = Int(dds) {
+            let candidate = String(format: "%04d-%02d-%02d", yy, mm, dd)
+            if DayDate.isValid(candidate) && candidate <= today {
+                date = candidate
+                dateHit = true
+            }
+            // 日期写了但无效/在未来，也把这段摘掉，避免里面的数字被当成金额
+            rest = replaceFirst("(\\d{4})年(\\d{1,2})月(\\d{1,2})[日号]?", with: " ", in: rest)
+        }
         if !dateHit, let m = groups("(\\d{1,2})月(\\d{1,2})[日号]?", in: rest),
            let mms = m[1], let dds = m[2], let mm = Int(mms), let dd = Int(dds) {
             let y = cal.component(.year, from: now)
-            let candidate = String(format: "%04d-%02d-%02d", y, mm, dd)
-            if DayDate.isValid(candidate) {
-                date = candidate
-                rest = replaceFirst("(\\d{1,2})月(\\d{1,2})[日号]?", with: " ", in: rest)
+            var candidate = String(format: "%04d-%02d-%02d", y, mm, dd)
+            // 没写年份且日期还在未来（如 1 月说「12月31日」），指的是去年那天
+            if DayDate.isValid(candidate) && candidate > today {
+                let prev = String(format: "%04d-%02d-%02d", y - 1, mm, dd)
+                if DayDate.isValid(prev) { candidate = prev }
             }
+            if DayDate.isValid(candidate) && candidate <= today {
+                date = candidate
+            }
+            rest = replaceFirst("(\\d{1,2})月(\\d{1,2})[日号]?", with: " ", in: rest)
         }
 
         // 3) amount
@@ -295,6 +329,30 @@ enum VoiceLedgerParser {
 
         let nsRest = rest as NSString
         let prefixBefore = "(花了|花|用了|付了|付|交|存了|存|取了|取|是|一共|总共|共|了)$"
+
+        // 3a0) 阿拉伯数字 + 中文单位 + 块/元/钱：「5万块」= 50000、「5万5千块」= 55000、「2.5万块」= 25000。
+        // 不单独处理的话，下面的中文候选只剩单个「万」= 10000 会胜出，金额差一个数量级。
+        for m in matches("(\\d+(?:\\.\\d+)?)\\s*(万|千|百|十)(?:\\s*(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*(千|百|十)?)?\\s*(块|元|钱)", in: rest) {
+            let full = substring(rest, m.range)
+            guard let g = groups("^(\\d+(?:\\.\\d+)?)\\s*(万|千|百|十)(?:\\s*(\\d+(?:\\.\\d+)?|[零〇一二两三四五六七八九]+)\\s*(千|百|十)?)?\\s*(块|元|钱)$", in: full),
+                  let baseStr = g[1], let base = Double(baseStr), let unitStr = g[2] else { continue }
+            let unit: Double = unitStr == "万" ? 10000 : (unitStr == "千" ? 1000 : (unitStr == "百" ? 100 : 10))
+            var value = base * unit
+            if let subStr = g[3] {
+                let subVal = Double(subStr) ?? cnToNumber(subStr)
+                if let subUnitStr = g[4] {
+                    let subUnit: Double = subUnitStr == "千" ? 1000 : (subUnitStr == "百" ? 100 : 10)
+                    value += subVal * subUnit
+                } else if subVal >= 10 {
+                    value += subVal            // 「5万5000块」后半是绝对金额
+                } else if unit >= 100 {
+                    value += subVal * (unit / 10)   // 「5万5块」= 55000
+                }
+            }
+            guard value.isFinite, value > 0 else { continue }
+            consider(Cand(value: (value * 100).rounded() / 100,
+                          index: m.range.location, len: m.range.length, score: 9, isArabic: true))
+        }
 
         // 3a) Arabic digits
         for m in matches("(\\d+(?:\\.\\d+)?)", in: rest) {
@@ -570,7 +628,9 @@ enum ExpenseAnalytics {
     }
 
     static func inRange(_ expenses: [Expense], start: String, end: String) -> [Expense] {
-        expenses.filter { $0.date >= start && $0.date <= end }
+        // 未来日期的支出（语音/导入产生）不提前计入本周/本月
+        let cappedEnd = min(end, DayDate.todayStr())
+        return expenses.filter { $0.date >= start && $0.date <= cappedEnd }
     }
 
     static func sum(_ list: [Expense]) -> Double {
@@ -622,7 +682,7 @@ enum ExpenseAnalytics {
         let saved = LedgerStateV2.saved(of: goal, in: records)
         if target <= 0 || saved >= target { return 0 }
         let today = DayDate.string(from: now)
-        let dates = records.filter { $0.goalId == goal.id && !$0.date.isEmpty }.map { $0.date }.sorted()
+        let dates = records.filter { $0.goalId == goal.id && !$0.date.isEmpty && $0.date <= today }.map { $0.date }.sorted()
         var windowDays = 30
         if let first = dates.first, let elapsed = DayDate.daysBetween(first, today) {
             windowDays = min(30, max(1, elapsed + 1))
@@ -630,7 +690,7 @@ enum ExpenseAnalytics {
         let cutoffDate = cal.date(byAdding: .day, value: -(windowDays - 1), to: now) ?? now
         let cutoffStr = DayDate.string(from: cutoffDate)
         var net = 0.0
-        for r in records where r.goalId == goal.id && r.date >= cutoffStr {
+        for r in records where r.goalId == goal.id && r.date >= cutoffStr && r.date <= today {
             net += r.isOut ? -r.amount : r.amount
         }
         return net / Double(windowDays)
@@ -692,9 +752,9 @@ enum ExpenseAnalytics {
             let perDay = pacePerDay(records: records, goal: g, now: now)
             let rem = max(0, g.target - LedgerStateV2.saved(of: g, in: records))
             if perDay > 0.01 && rem > 0 {
-                let curDays = Int(ceil(rem / perDay))
-                etaA = min(curDays, Int(floor(half / perDay)))
-                etaB = min(curDays, Int(floor(all / perDay)))
+                let curDays = Int(min(36500, ceil(rem / perDay)))
+                etaA = min(curDays, Int(min(36500, floor(half / perDay))))
+                etaB = min(curDays, Int(min(36500, floor(all / perDay))))
             }
         }
 

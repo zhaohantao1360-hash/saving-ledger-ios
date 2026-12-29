@@ -1,6 +1,13 @@
-# 存钱小账本（iOS / iPadOS v2.4.3）
+# 存钱小账本（iOS / iPadOS v2.4.4）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.4 新增（审计修复）
+
+- **数据安全**：进后台落盘与小组件快照改为走串行队列同步写完，修复旧快照覆盖新账、小组件停留在旧账的竞态；损坏/语义无效的 v2 数据不再在启动时被空状态覆盖；超大金额（1e308 等）不再溢出成 inf 导致静默落盘失败与空备份，金额统一夹到一万亿以内；导入/清空前快照在「我的 → 数据」里可直接恢复，导入只有记录没有目标时自动建目标收养。
+- **记账正确性**：语音「5万块 / 5万5千块 / 2.5万块 / 一点五万」金额解析修正；显式日期支持年份、未来日期自动回退去年、无效日期不再把数字当金额；目标接力结转在新目标创建时才从旧目标扣溢出，不再重复计入总额；已归档目标不能再被定投/冷静池/记账记入；定投改周期后本期不再重复到期；支出编辑器不再覆盖手动设置的属性；未来日期记录不计入本周/本月与节奏 ETA。
+- **其他**：目标编辑可取消截止日期、普通编辑不清免打扰；深链记账清旧草稿并在 iOS 16–25/iPad 正确聚焦金额框；365 天格子改为可访问按钮；小组件跨月自动归零本月花出、应用固定外观；语音识别强制端侧（与「不上传语音」文案一致）并防回调重复；CSV 防公式注入；CI 增加 pull_request 触发，PR 先编译验证再合并。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.4`、`CURRENT_PROJECT_VERSION = 15`；`Store.appVersionText` 兜底、「我的 → 关于」说明与 `README` 同步更新；自动发布 Release `v2.4.4`。网页端无需改动。
 
 ## v2.4.3 新增（去顶部白条）
 
@@ -154,7 +161,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.3`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.4`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -165,4 +172,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.3 (14)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.4 (15)。

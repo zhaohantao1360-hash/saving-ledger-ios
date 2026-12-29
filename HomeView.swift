@@ -635,6 +635,7 @@ struct RecordFormCard: View {
     @EnvironmentObject private var router: AppRouter
     @FocusState private var focused: Field?
     @State private var showVoice = false
+    @State private var handledFocusTick = 0
 
     enum Field { case amount, note }
 
@@ -692,9 +693,20 @@ struct RecordFormCard: View {
         .sheet(isPresented: $showVoice) {
             VoiceRecordView()
         }
-        .onChange(of: router.recordFocusTick) { _ in
+        .onChange(of: router.recordFocusTick) { tick in
+            handledFocusTick = tick
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 focused = .amount
+            }
+        }
+        .onAppear {
+            // iOS 16–25 / iPad 只挂载当前页：深链切页与 tick 自增同一事务完成，
+            // 本卡挂载时 onChange 不会触发，靠 onAppear 补聚焦
+            if router.recordFocusTick != handledFocusTick {
+                handledFocusTick = router.recordFocusTick
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    focused = .amount
+                }
             }
         }
     }
@@ -1419,7 +1431,7 @@ struct RecordEditorView: View {
                     if store.state.goals.count > 1 {
                         Picker("所属目标", selection: $goalId) {
                             ForEach(store.state.goals) { g in
-                                Text(g.emoji + " " + g.name).tag(g.id)
+                                Text(g.emoji + " " + g.name + (g.archived ? "（已归档）" : "")).tag(g.id)
                             }
                         }
                     }
@@ -1467,8 +1479,8 @@ struct RecordEditorView: View {
 
     private func save() {
         let amt = Double(amountText.trimmingCharacters(in: .whitespaces)) ?? 0
-        guard amt > 0 else {
-            store.showToast("金额要大于 0")
+        guard amt.isFinite, amt >= 0.01, amt <= Money.maxAmount else {
+            store.showToast("金额要在 ¥0.01 到一万亿之间")
             return
         }
         let dateStr = DayDate.string(from: date)
@@ -1494,11 +1506,13 @@ struct GoalEditorView: View {
     @Environment(\.dismiss) private var dismiss
     let goal: Goal?
     var carryInitial: Double = 0
+    var carrySourceGoalId: String = ""
 
     @State private var name = ""
     @State private var emoji = "🌱"
     @State private var targetText = ""
     @State private var deadline = Date()
+    @State private var hasDeadline = true
     @State private var initialText = "0"
     @State private var rhythm = "flexible"
     @State private var rhythmAmountText = ""
@@ -1615,7 +1629,11 @@ struct GoalEditorView: View {
                 quickDownButton(title: "目标 −10%", pct: 10)
                 quickDownButton(title: "目标 −20%", pct: 20)
             }
-            DatePicker("目标日期", selection: $deadline, displayedComponents: .date)
+            Toggle("设截止日期", isOn: $hasDeadline)
+                .tint(Theme.mint)
+            if hasDeadline {
+                DatePicker("目标日期", selection: $deadline, displayedComponents: .date)
+            }
             HStack {
                 Text("已经存了多少（元）")
                 TextField("0", text: $initialText)
@@ -1706,7 +1724,9 @@ struct GoalEditorView: View {
             name = g.name
             emoji = g.emoji
             targetText = Money.plain(g.target)
-            deadline = DayDate.parse(g.deadline) ?? Date()
+            // 无截止日期的目标不要在编辑时被悄悄改成今天
+            hasDeadline = !g.deadline.isEmpty
+            deadline = DayDate.parse(g.deadline) ?? DayDate.parse(DayDate.addMonths(6)) ?? Date()
             initialText = Money.plain(g.initial)
             accent = GoalMeta.normalizeAccent(g.accent)
             rhythm = GoalMeta.normalizeRhythm(g.rhythm)
@@ -1720,6 +1740,7 @@ struct GoalEditorView: View {
             name = ""
             emoji = "🌱"
             targetText = ""
+            hasDeadline = true
             deadline = DayDate.parse(DayDate.addMonths(6)) ?? Date()
             initialText = carryInitial > 0 ? Money.plain(carryInitial) : "0"
             accent = "mint"
@@ -1732,12 +1753,13 @@ struct GoalEditorView: View {
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanName = String((trimmed.isEmpty ? "存钱目标" : trimmed).prefix(20))
-        let target = Money.round2(Double(targetText.trimmingCharacters(in: .whitespaces)) ?? 0)
-        guard target > 0 else {
-            store.showToast("目标金额要大于 0")
+        let targetRaw = Double(targetText.trimmingCharacters(in: .whitespaces)) ?? 0
+        guard targetRaw.isFinite, targetRaw > 0, targetRaw <= Money.maxAmount else {
+            store.showToast("目标金额要在 ¥0.01 到一万亿之间")
             return
         }
-        let deadlineStr = DayDate.string(from: deadline)
+        let target = Money.round2(targetRaw)
+        let deadlineStr = hasDeadline ? DayDate.string(from: deadline) : ""
         let initial = max(0, Money.round2(Double(initialText.trimmingCharacters(in: .whitespaces)) ?? 0))
         let raRaw = rhythmAmountText.trimmingCharacters(in: .whitespaces)
         let raVal = raRaw.isEmpty ? nil : Money.round2(Double(raRaw) ?? 0)
@@ -1757,13 +1779,16 @@ struct GoalEditorView: View {
                     g.pausedUntil = DayDate.string(from: DayDate.addDays(7, from: Date()))
                 }
             } else {
-                if g.status == "paused" { g.status = "active" }
-                g.pausedUntil = nil
-                g.snoozeUntil = nil
+                // 只在从暂停恢复时清免打扰；普通编辑不要顺手清掉 snooze
+                if g.status == "paused" {
+                    g.status = "active"
+                    g.pausedUntil = nil
+                    g.snoozeUntil = nil
+                }
             }
             store.updateGoal(g)
         } else {
-            store.createGoal(name: cleanName, emoji: emoji, target: target, deadline: deadlineStr, initial: initial, rhythm: rhythm, rhythmAmount: rhythmAmount, accent: accent, paused: paused)
+            store.createGoal(name: cleanName, emoji: emoji, target: target, deadline: deadlineStr, initial: initial, rhythm: rhythm, rhythmAmount: rhythmAmount, accent: accent, paused: paused, carryFromGoalId: carrySourceGoalId.isEmpty ? nil : carrySourceGoalId)
         }
         dismiss()
     }

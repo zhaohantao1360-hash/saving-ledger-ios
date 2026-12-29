@@ -17,7 +17,8 @@ extension Store {
         widgetReloadTask?.cancel()
         if immediate {
             widgetReloadTask = nil
-            Store.ioQueue.async {
+            // 进后台前同步写完并排空队列，避免挂起后异步任务被杀、小组件停留在旧账
+            Store.ioQueue.sync {
                 if WidgetSharedStore.save(snap) {
                     WidgetCenter.shared.reloadAllTimelines()
                 }

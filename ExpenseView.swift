@@ -15,6 +15,7 @@ final class VoiceRecorder: NSObject, ObservableObject {
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    private var finished = false
     var onFinal: ((String) -> Void)?
 
     var isSupported: Bool { recognizer != nil }
@@ -25,6 +26,7 @@ final class VoiceRecorder: NSObject, ObservableObject {
 
     func start() {
         stop()
+        finished = false
         errorText = nil
         transcript = ""
         statusText = ""
@@ -68,8 +70,15 @@ final class VoiceRecorder: NSObject, ObservableObject {
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
 
+            // 界面承诺「不上传语音」：只用端侧识别，不支持就明确报错走打字
+            guard recognizer.supportsOnDeviceRecognition else {
+                errorText = "这台设备不支持本地语音识别，请直接在下面输入一句话点「解析」。"
+                stop()
+                return
+            }
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
+            req.requiresOnDeviceRecognition = true
             request = req
 
             let inputNode = audioEngine.inputNode
@@ -123,6 +132,9 @@ final class VoiceRecorder: NSObject, ObservableObject {
     }
 
     private func finish(with text: String) {
+        // cancel 后识别回调可能再进来，防 onFinal 重复触发
+        guard !finished else { return }
+        finished = true
         let finalText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         stop()
         if !finalText.isEmpty {
@@ -142,6 +154,7 @@ final class VoiceRecorder: NSObject, ObservableObject {
         task = nil
         request = nil
         isListening = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 
@@ -496,7 +509,7 @@ struct ExpenseStatsView: View {
     }
 
     private func pctText(_ p: Double) -> String {
-        let v = p.isFinite ? p : 0
+        let v = p.isFinite ? min(99999, max(-99999, p)) : 0
         let r = (v * 10).rounded() / 10
         if r == r.rounded() { return String(Int(r)) + "%" }
         return String(format: "%.1f%%", r)
@@ -1164,7 +1177,7 @@ struct ExpenseCategoryView: View {
     }
 
     private func pctText(_ p: Double) -> String {
-        let safe = p.isFinite ? p : 0
+        let safe = p.isFinite ? min(99999, max(-99999, p)) : 0
         let r = (safe * 10).rounded() / 10
         if r == r.rounded() { return String(Int(r)) + "%" }
         return String(format: "%.1f%%", r)
@@ -1232,7 +1245,7 @@ struct NecessityBreakdownView: View {
     }
 
     private func pctText(_ p: Double) -> String {
-        let safe = p.isFinite ? p : 0
+        let safe = p.isFinite ? min(99999, max(-99999, p)) : 0
         let r = (safe * 10).rounded() / 10
         if r == r.rounded() { return String(Int(r)) + "%" }
         return String(format: "%.1f%%", r)
@@ -1252,6 +1265,7 @@ struct ExpenseEditorView: View {
     @State private var date = Date()
     @State private var note = ""
     @State private var loaded = false
+    @State private var isLoading = false
     @State private var showDeleteConfirm = false
 
     var body: some View {
@@ -1266,6 +1280,8 @@ struct ExpenseEditorView: View {
                         }
                     }
                     .onChange(of: category) { newValue in
+                        // load() 回填分类时不要把手动设置的属性覆盖成默认值
+                        guard !isLoading else { return }
                         necessity = LedgerExpenseCats.defaultNecessity(newValue)
                     }
                     Picker("属性", selection: $necessity) {
@@ -1317,17 +1333,19 @@ struct ExpenseEditorView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
+        isLoading = true
         amountText = Money.plain(expense.amount)
         category = expense.category
         necessity = expense.necessity
         date = DayDate.parse(expense.date) ?? Date()
         note = expense.note
+        DispatchQueue.main.async { isLoading = false }
     }
 
     private func save() {
         let amt = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-        guard amt > 0 else {
-            store.showToast("金额要大于 0")
+        guard amt.isFinite, amt >= 0.01, amt <= Money.maxAmount else {
+            store.showToast("金额要在 ¥0.01 到一万亿之间")
             return
         }
         var e = expense
@@ -1392,8 +1410,8 @@ struct BudgetEditorView: View {
             dismiss()
             return
         }
-        guard let v = Double(t), v > 0 else {
-            store.showToast("预算要大于 0")
+        guard let v = Double(t), v.isFinite, v > 0, v <= Money.maxAmount else {
+            store.showToast("预算要在 ¥0.01 到一万亿之间")
             return
         }
         store.setMonthlyExpenseBudget(v)

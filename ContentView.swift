@@ -101,7 +101,7 @@ struct ContentView: View {
                 .environmentObject(store)
         }
         .sheet(item: $store.newGoalCarry) { req in
-            GoalEditorView(goal: nil, carryInitial: req.carry)
+            GoalEditorView(goal: nil, carryInitial: req.carry, carrySourceGoalId: req.sourceGoalId)
                 .environmentObject(store)
         }
     }
@@ -122,6 +122,14 @@ struct ContentView: View {
         switch host {
         case "add":
             router.tab = .home
+            // 深链是「新记一笔」：草稿日期回到今天、清掉上次没提交的金额/备注，
+            // 避免跨天常驻或补记旧日期后从小组件进来记错日期/金额拼接
+            store.draft.date = Date()
+            store.draft.amount = ""
+            store.draft.note = ""
+            store.expenseDraft.date = Date()
+            store.expenseDraft.amount = ""
+            store.expenseDraft.note = ""
             switch query("mode") ?? "save" {
             case "expense", "spend":
                 store.setRecordMode("expense")
