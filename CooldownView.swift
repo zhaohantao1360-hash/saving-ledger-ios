@@ -102,9 +102,11 @@ struct CooldownSectionView: View {
                 Text("冷静多久")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
-                HStack(spacing: 7) {
-                    ForEach([12, 24, 72], id: \.self) { h in
-                        hourButton(h)
+                GlassGroup(spacing: 4) {
+                    HStack(spacing: 7) {
+                        ForEach([12, 24, 72], id: \.self) { h in
+                            hourButton(h)
+                        }
                     }
                 }
             }
@@ -169,14 +171,11 @@ struct CooldownSectionView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .background(on ? Theme.mint.opacity(0.2) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(on ? Theme.mint.opacity(0.7) : Theme.stroke, lineWidth: 1)
-                )
                 .foregroundStyle(on ? Theme.mint : Theme.text.opacity(0.85))
+                .ledgerGlassChip(tint: Theme.mint, isSelected: on, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     // MARK: Active + resolved list
@@ -282,28 +281,22 @@ struct CooldownActiveCard: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(Theme.stroke, lineWidth: 1)
-                            )
                             .foregroundStyle(Theme.text)
+                            .ledgerGlassChip(shape: .capsule)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(GlassChipButtonStyle(scale: 0.96))
                     Button {
                         store.deleteCooldown(item.id)
                     } label: {
                         Image(systemName: "xmark")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Theme.subtext)
-                            .frame(width: 34, height: 34)
-                            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(Theme.stroke, lineWidth: 1)
-                            )
+                            .frame(width: 36, height: 36)
+                            .ledgerGlassChip(shape: .capsule)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(GlassChipButtonStyle(scale: 0.94))
                 }
             }
             .padding(12)

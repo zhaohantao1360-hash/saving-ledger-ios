@@ -1,6 +1,18 @@
-# 存钱小账本（iOS / iPadOS v2.3.5）
+# 存钱小账本（iOS / iPadOS v2.4.0）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.0 新增（原生 Liquid Glass 液态玻璃版）
+
+基于 Xcode 26 / iOS 26.5 SDK 编译（GitHub Actions `macos-26`），仍保持 `MinimumOSVersion = 16.0`；所有 Liquid Glass API 均用 `if #available(iOS 26.0, *)` 保护，iOS 16–25 自动回退到原有样式。
+
+- **iPhone 底部导航换回系统原生 Liquid Glass `TabView`**：iOS 26+ 直接用 `TabView(selection:)` + `Tab(value:content:label:)`（总览 / 统计 / 挑战 / 我的，`Label(title, systemImage:)`），不隐藏系统 tabBar、不再自绘 `FloatingTabBar`；由系统渲染真正的 GPU 原生悬浮液态玻璃胶囊 TabBar（光学折射、水滴滑块、物理回弹、120fps）。底部安全区与 TabBar 留白交给系统 `TabView` 自己管理；`ToastHost` 仍留出 88pt 底部间距浮在 TabBar 上方。iOS 16–25 回退分支保留 `ZStack { switch tab }` 按需单页挂载 + `FloatingTabBar`，并去掉 `matchedGeometryEffect` 滑块，改为轻量条件胶囊高亮。
+- **玻璃胶囊芯片（`.ledgerGlassChip`）**：新增 `LedgerGlassChipModifier`（`Theme.swift`）。iOS 26+ 用 `.glassEffect(.regular.tint(...).interactive(), in: Capsule())`，未选中为通透 `.regular.interactive()`、选中态带轻盈主题色 tint，自带 iOS 26/27 原生按压波纹高光与回弹；低版本回退到轻渐变 + 细边胶囊。已应用到：快捷金额（¥10 / ¥50 / ¥100 / ¥500 及花钱快捷金额）、「按计划 / 零钱凑整」、分类胶囊、存入/取出/花钱三段切换、统计页存钱/花钱子标签、挑战页挑战/定投计划/冷静池切换、花钱统计按周/按月与周期胶囊、目标切换 chips 与「＋ 新目标」、目标卡「编辑 / 调整计划 / 歇一会儿 / 开始节奏 / 重新启程」、语音记账按钮、本周回顾选项与建议按钮、冷静池小时按钮与「还是买了」/删除按钮、外观切换按钮。
+- **零卡顿点击**：新增 `GlassChipButtonStyle`，iOS 26+ 交给 `.interactive()` 玻璃自带原生按压反馈，不再叠加自定义缩放动画；低版本保持 0.07s 轻弹。点击快捷金额直接写 `form.draft.amount` / `form.expenseDraft.amount`，无额外动画阻塞。
+- **原生玻璃卡片层次（克制）**：保留 v2.3.3 翡翠-薄荷「全部目标加起来」Hero 主卡与桃橙「本月花出」渐变主卡作为视觉锚点；常规卡片（`CardModifier`）、跟随主题色的目标卡 / 周回顾 / 温和恢复 / 到期计划卡（`TintedCardModifier`）、统计卡（`StatCard`）、`ToastHost`、定投计划 / 冷静池入口卡在 iOS 26+ 改用 `.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))`（带轻 tint 的辅助卡用 `.regular.tint(...)`）；相邻玻璃元素（快捷按钮行、分段切换、目标 chips、目标卡操作行、入口卡、本周回顾选项等）用 `GlassGroup`（`GlassEffectContainer`）打包共享采样。白天通透清澈、夜间深邃微光，全部为系统 GPU 原生材质，未手写 `.ultraThinMaterial` 或大半径 `.shadow`。
+- **版本与小组件**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.0`、`CURRENT_PROJECT_VERSION = 11`；小组件保持现有 `WidgetBackdrop` 主题渐变 + 进度环（WidgetKit 对 `.glassEffect` 支持有限，优先保证编译与显示稳定）。`SidebarView` / 「我的」关于说明 / `README` 同步更新。
+- **Xcode 26 编译兼容**：修正 `ExpenseView.swift` 确认弹窗文案在 Xcode 26.6 下类型检查超时的问题（拆出 `transferDialogMessage` 等字符串计算属性）。
+- 数据格式、深链 `savingledger://`、App Group 快照、44pt 热区与所有既有功能保持不变。
 
 ## v2.3.5 新增（根治滑动与记账卡顿）
 
@@ -112,7 +124,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.5`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.0`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -123,4 +135,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.3.5 (10)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.0 (11)。

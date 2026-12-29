@@ -198,6 +198,7 @@ struct HomeView: View {
     // MARK: Goal chips
 
     private var goalChips: some View {
+        // v2.4.0：每个 chip 都是独立原生玻璃胶囊（横向 ScrollView 内不套 GlassEffectContainer，避免滚动容器布局异常）
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(store.activeGoals) { g in
@@ -226,18 +227,11 @@ struct HomeView: View {
                         .padding(.leading, 5)
                         .padding(.trailing, 12)
                         .frame(minHeight: 44)
-                        .background(
-                            LinearGradient(
-                                colors: selected ? [acc.tint(0.22), acc.tint(0.07)] : [Theme.controlFill, Theme.controlFillSoft],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
-                            ),
-                            in: Capsule()
-                        )
-                        .overlay(Capsule().stroke(selected ? acc.tint(0.5) : Theme.stroke, lineWidth: 1))
                         .foregroundStyle(selected ? Theme.text : Theme.text.opacity(0.85))
+                        .ledgerGlassChip(tint: acc.color, isSelected: selected, shape: .capsule)
                         .contentShape(Capsule())
                     }
-                    .buttonStyle(PressButtonStyle(scale: 0.96))
+                    .buttonStyle(GlassChipButtonStyle(scale: 0.96))
                 }
                 Button {
                     showNewGoal = true
@@ -246,12 +240,11 @@ struct HomeView: View {
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
-                        .background(Theme.controlFillSoft, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
                         .foregroundStyle(Theme.subtext)
+                        .ledgerGlassChip(shape: .capsule)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(PressButtonStyle(scale: 0.96))
+                .buttonStyle(GlassChipButtonStyle(scale: 0.96))
             }
             .padding(.vertical, 2)
         }
@@ -400,11 +393,11 @@ struct GoalCardView: View {
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 10)
                         .frame(minWidth: 44, minHeight: 44)
-                        .background(Theme.controlFillStrong, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .foregroundStyle(Theme.text)
-                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .ledgerGlassChip(shape: .capsule)
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(PressButtonStyle(scale: 0.96))
+                .buttonStyle(GlassChipButtonStyle(scale: 0.96))
             }
             RhythmPillView(text: status.text, kind: status.kind, accent: accent)
             if let ra = goal.rhythmAmount, ra > 0 {
@@ -478,32 +471,33 @@ struct GoalCardView: View {
     }
 
     private var actionRow: some View {
-        HStack(spacing: 8) {
-            Button {
-                Haptics.impact(.light)
-                showAdjust = true
-            } label: {
-                Text("调整计划")
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(accent.tint(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(accent.tint(0.4), lineWidth: 1))
-                    .foregroundStyle(accent.color)
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        GlassGroup(spacing: 4) {
+            HStack(spacing: 8) {
+                Button {
+                    Haptics.impact(.light)
+                    showAdjust = true
+                } label: {
+                    Text("调整计划")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(accent.color)
+                        .ledgerGlassChip(tint: accent.color, isSelected: true, shape: .capsule)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(GlassChipButtonStyle(scale: 0.96))
+                if isDone {
+                    actionButton("下一步 ›", tint: accent.color) { showComplete = true }
+                }
+                if goal.status == "completed" {
+                    actionButton("重新启程", tint: Theme.text) { store.resumeGoal(goal.id) }
+                } else if isPausedNow {
+                    actionButton("开始节奏", tint: Theme.text) { store.resumeGoal(goal.id) }
+                } else if !isDone {
+                    actionButton("歇一会儿", tint: Theme.text) { store.pauseGoal(goal.id) }
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(PressButtonStyle(scale: 0.96))
-            if isDone {
-                actionButton("下一步 ›", tint: accent.color) { showComplete = true }
-            }
-            if goal.status == "completed" {
-                actionButton("重新启程", tint: Theme.text) { store.resumeGoal(goal.id) }
-            } else if isPausedNow {
-                actionButton("开始节奏", tint: Theme.text) { store.resumeGoal(goal.id) }
-            } else if !isDone {
-                actionButton("歇一会儿", tint: Theme.text) { store.pauseGoal(goal.id) }
-            }
-            Spacer(minLength: 0)
         }
     }
 
@@ -513,12 +507,11 @@ struct GoalCardView: View {
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
                 .foregroundStyle(tint)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .ledgerGlassChip(shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 }
 
@@ -636,12 +629,11 @@ struct RecordFormCard: View {
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
-                        .background(Theme.coral.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().stroke(Theme.coral.opacity(0.4), lineWidth: 1))
                         .foregroundStyle(Theme.coral)
+                        .ledgerGlassChip(tint: Theme.coral, isSelected: true, shape: .capsule)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(PressButtonStyle(scale: 0.96))
+                .buttonStyle(GlassChipButtonStyle(scale: 0.96))
                 Text(DayDate.monthLabelNow())
                     .font(.caption2)
                     .foregroundStyle(Theme.subtext)
@@ -726,20 +718,37 @@ struct RecordFormCard: View {
 
     // MARK: 3-way segment (存入 / 取出 / 花钱)
 
+    @ViewBuilder
     private var typeSegment: some View {
-        HStack(spacing: 0) {
-            segmentButton(title: "存入", active: form.recordMode == "in", tint: Theme.mint) {
-                store.setRecordMode("in")
+        if #available(iOS 26.0, *) {
+            GlassGroup(spacing: 4) {
+                HStack(spacing: 6) {
+                    segmentButton(title: "存入", active: form.recordMode == "in", tint: Theme.mint) {
+                        store.setRecordMode("in")
+                    }
+                    segmentButton(title: "取出", active: form.recordMode == "out", tint: Theme.out) {
+                        store.setRecordMode("out")
+                    }
+                    segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral) {
+                        store.setRecordMode("expense")
+                    }
+                }
             }
-            segmentButton(title: "取出", active: form.recordMode == "out", tint: Theme.out) {
-                store.setRecordMode("out")
+        } else {
+            HStack(spacing: 0) {
+                segmentButton(title: "存入", active: form.recordMode == "in", tint: Theme.mint) {
+                    store.setRecordMode("in")
+                }
+                segmentButton(title: "取出", active: form.recordMode == "out", tint: Theme.out) {
+                    store.setRecordMode("out")
+                }
+                segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral) {
+                    store.setRecordMode("expense")
+                }
             }
-            segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral) {
-                store.setRecordMode("expense")
-            }
+            .padding(3)
+            .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .padding(3)
-        .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func segmentButton(title: String, active: Bool, tint: Color, action: @escaping () -> Void) -> some View {
@@ -747,11 +756,11 @@ struct RecordFormCard: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(active ? tint.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .foregroundStyle(active ? tint : Theme.subtext)
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .ledgerGlassChip(tint: tint, isSelected: active, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     // MARK: Savings form (存入 / 取出)
@@ -816,21 +825,23 @@ struct RecordFormCard: View {
                 }
             }
             if form.recordMode != "expense" {
-                HStack(spacing: 8) {
-                    if let ra = planGoal?.rhythmAmount, ra > 0 {
-                        extraChip("按计划 " + Money.s(ra), on: form.draft.amount == Money.plain(ra), tint: Theme.mint) {
-                            Haptics.selection()
-                            form.draft.amount = Money.plain(ra)
+                GlassGroup(spacing: 4) {
+                    HStack(spacing: 8) {
+                        if let ra = planGoal?.rhythmAmount, ra > 0 {
+                            extraChip("按计划 " + Money.s(ra), on: form.draft.amount == Money.plain(ra), tint: Theme.mint) {
+                                Haptics.selection()
+                                form.draft.amount = Money.plain(ra)
+                            }
                         }
+                        extraChip("零钱凑整", on: false, tint: Theme.gold) {
+                            Haptics.selection()
+                            let cur = Double(form.draft.amount.trimmingCharacters(in: .whitespaces)) ?? 0
+                            var diff = cur > 0 ? ceil(cur / 10.0) * 10.0 - cur : 10.0
+                            if diff <= 0 { diff = 10 }
+                            form.draft.amount = Money.plain(Money.round2(diff))
+                        }
+                        Spacer(minLength: 0)
                     }
-                    extraChip("零钱凑整", on: false, tint: Theme.gold) {
-                        Haptics.selection()
-                        let cur = Double(form.draft.amount.trimmingCharacters(in: .whitespaces)) ?? 0
-                        var diff = cur > 0 ? ceil(cur / 10.0) * 10.0 - cur : 10.0
-                        if diff <= 0 { diff = 10 }
-                        form.draft.amount = Money.plain(Money.round2(diff))
-                    }
-                    Spacer(minLength: 0)
                 }
             }
         }
@@ -845,12 +856,11 @@ struct RecordFormCard: View {
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 11)
                 .frame(minHeight: 44)
-                .background(tint.opacity(on ? 0.22 : 0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(tint.opacity(0.4), lineWidth: 1))
                 .foregroundStyle(tint)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule, alwaysTint: true)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     private func quickButton(_ v: Double, warm: Bool) -> some View {
@@ -866,15 +876,11 @@ struct RecordFormCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? tint.opacity(0.2) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(on ? tint.opacity(0.7) : Color.clear, lineWidth: 1)
-                )
                 .foregroundStyle(on ? tint : Theme.text.opacity(0.9))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     private var draftGoalLabel: String {
@@ -1063,15 +1069,11 @@ struct RecordFormCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? tint.opacity(0.2) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(on ? tint.opacity(0.7) : Theme.stroke, lineWidth: 1)
-                )
                 .foregroundStyle(on ? tint : Theme.text.opacity(0.85))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     private var expenseSubmitLabel: String {

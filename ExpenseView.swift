@@ -372,30 +372,57 @@ struct ExpenseStatsView: View {
             Button("全转 " + Money.s(a.all)) { store.transferSavings(a.all) }
             Button("取消", role: .cancel) {}
         } message: {
-            let g = store.currentGoal
-            Text("把" + periodWord + "可省项的一半或全部，记一笔存入到「" + (g?.name ?? "当前目标") + "」（分类：省下消费）。")
+            Text(transferDialogMessage)
         }
+    }
+
+    /// v2.4.0：拆出字符串拼接，避开 Xcode 26 对 ViewBuilder 内长表达式的类型检查超时。
+    private var transferDialogMessage: String {
+        let g = store.currentGoal
+        let name = g?.name ?? "当前目标"
+        return "把" + periodWord + "可省项的一半或全部，记一笔存入到「" + name + "」（分类：省下消费）。"
     }
 
     // MARK: Controls
 
     private var controls: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 4) {
+            modeRow
+                .padding(4)
+                .background(isGlassOS ? Color.clear : Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(isGlassOS ? Color.clear : Theme.stroke, lineWidth: 1)
+                )
+
+            GlassGroup(spacing: 4) {
+                HStack(spacing: 8) {
+                    rangeChip(periodWord, on: range == "current") { range = "current" }
+                    rangeChip("近 6 " + unitName, on: range == "recent") { range = "recent" }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private var isGlassOS: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
+
+    @ViewBuilder
+    private var modeRow: some View {
+        if #available(iOS 26.0, *) {
+            GlassGroup(spacing: 4) {
+                HStack(spacing: 6) {
+                    modeButton("按周", on: mode == "week") { mode = "week" }
+                    modeButton("按月", on: mode == "month") { mode = "month" }
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
                 modeButton("按周", on: mode == "week") { mode = "week" }
                 modeButton("按月", on: mode == "month") { mode = "month" }
-            }
-            .padding(4)
-            .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Theme.stroke, lineWidth: 1)
-            )
-
-            HStack(spacing: 8) {
-                rangeChip(periodWord, on: range == "current") { range = "current" }
-                rangeChip("近 6 " + unitName, on: range == "recent") { range = "recent" }
-                Spacer(minLength: 0)
             }
         }
     }
@@ -405,11 +432,11 @@ struct ExpenseStatsView: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? Theme.coral.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .foregroundStyle(on ? Theme.coral : Theme.subtext)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     private func rangeChip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
@@ -418,14 +445,11 @@ struct ExpenseStatsView: View {
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(on ? Theme.coral.opacity(0.16) : Theme.controlFill, in: Capsule())
-                .overlay(
-                    Capsule().stroke(on ? Theme.coral.opacity(0.6) : Theme.stroke, lineWidth: 1)
-                )
                 .foregroundStyle(on ? Theme.coral : Theme.subtext)
+                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule)
                 .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     // MARK: Stats grid
@@ -519,7 +543,7 @@ struct ExpenseStatsView: View {
                     .minimumScaleFactor(0.6)
                 ProgressBar(progress: min(1, max(0, pct / 100)), height: 8,
                             colors: over ? [Theme.danger, Theme.want] : [Theme.coral2, Theme.coral])
-                Text((over ? "已超支 " : "剩余 ") + Money.s(over ? monthSpent - budget : budget - monthSpent) + " · 已用 " + pctText(pct))
+                Text(budgetStatusText(over: over, budget: budget, pct: pct))
                     .font(.caption2)
                     .foregroundStyle(over ? Theme.want : Theme.subtext)
             } else {
@@ -540,6 +564,12 @@ struct ExpenseStatsView: View {
             .buttonStyle(.plain)
         }
         .tintedCard(tint: Theme.coral, padding: 14, strength: 0.22)
+    }
+
+    private func budgetStatusText(over: Bool, budget: Double, pct: Double) -> String {
+        let head = over ? "已超支 " : "剩余 "
+        let amount = over ? monthSpent - budget : budget - monthSpent
+        return head + Money.s(amount) + " · 已用 " + pctText(pct)
     }
 
     // MARK: Chart
@@ -725,14 +755,10 @@ struct ExpenseStatsView: View {
                                     .font(.footnote.weight(.bold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
-                                    .background(Theme.sky.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(Theme.sky.opacity(0.35), lineWidth: 1)
-                                    )
                                     .foregroundStyle(Theme.sky)
+                                    .ledgerGlassChip(tint: Theme.sky, isSelected: true, shape: .capsule)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(GlassChipButtonStyle(scale: 0.97))
                         }
                         Button {
                             showTransferDialog = true
@@ -918,11 +944,13 @@ struct ExpenseStatsView: View {
                 }
                 .buttonStyle(.plain)
             }
-            HStack(spacing: 8) {
-                listScopeChip("week", "本周")
-                listScopeChip("month", "本月")
-                listScopeChip("all", "全部")
-                Spacer(minLength: 0)
+            GlassGroup(spacing: 4) {
+                HStack(spacing: 8) {
+                    listScopeChip("week", "本周")
+                    listScopeChip("month", "本月")
+                    listScopeChip("all", "全部")
+                    Spacer(minLength: 0)
+                }
             }
             if listExpenses.isEmpty {
                 VStack(spacing: 6) {
@@ -993,12 +1021,12 @@ struct ExpenseStatsView: View {
             Text(title)
                 .font(.caption.weight(on ? .semibold : .regular))
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(on ? Theme.coral.opacity(0.14) : Color.clear, in: Capsule())
-                .overlay(Capsule().stroke(on ? Theme.coral.opacity(0.5) : Theme.stroke, lineWidth: 1))
+                .frame(minHeight: 44)
                 .foregroundStyle(on ? Theme.coral : Theme.subtext)
+                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     private func groupHeader(_ date: String) -> String {

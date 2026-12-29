@@ -191,65 +191,248 @@ struct BackgroundView: View {
     }
 }
 
+// MARK: - v2.4.0 Liquid Glass primitives (iOS 26+，低版本优雅回退)
+
+/// Liquid Glass 支持下可选的芯片形状（胶囊 / 圆角矩形）。
+enum LedgerGlassShape {
+    case capsule
+    case rounded(CGFloat)
+
+    fileprivate var anyShape: AnyShape {
+        switch self {
+        case .capsule:
+            return AnyShape(Capsule())
+        case .rounded(let radius):
+            return AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        }
+    }
+}
+
+/// v2.4.0：统一封装可点击的玻璃芯片（快捷金额、按计划 / 零钱凑整、分类胶囊、目标切换、模式切换等）。
+/// - iOS 26+：`.glassEffect(.regular.tint(...).interactive(), in:)`，系统原生 GPU 液态玻璃，自带跟手按压高光 / 回弹；
+/// - iOS 16–25：保留原来的轻渐变 + 细边胶囊回退。
+struct LedgerGlassChipModifier: ViewModifier {
+    var tint: Color
+    var isSelected: Bool
+    var shape: LedgerGlassShape
+    var alwaysTint: Bool
+    var interactive: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            glassBody(content)
+        } else {
+            legacyBody(content)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    @ViewBuilder
+    private func glassBody(_ content: Content) -> some View {
+        let glass = makeGlass()
+        switch shape {
+        case .capsule:
+            content.glassEffect(glass, in: Capsule())
+        case .rounded(let radius):
+            content.glassEffect(glass, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func makeGlass() -> Glass {
+        var glass = Glass.regular
+        if isSelected {
+            glass = glass.tint(tint.opacity(0.42))
+        } else if alwaysTint {
+            glass = glass.tint(tint.opacity(0.22))
+        }
+        if interactive {
+            glass = glass.interactive()
+        }
+        return glass
+    }
+
+    private var legacyFill: AnyShapeStyle {
+        if isSelected || alwaysTint {
+            let top = tint.opacity(isSelected ? 0.26 : 0.20)
+            let bottom = tint.opacity(isSelected ? 0.10 : 0.08)
+            return AnyShapeStyle(LinearGradient(colors: [top, bottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        return AnyShapeStyle(LinearGradient(colors: [Theme.controlFill, Theme.controlFillSoft], startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    private var legacyStroke: Color {
+        (isSelected || alwaysTint) ? tint.opacity(0.5) : Theme.stroke
+    }
+
+    private func legacyBody(_ content: Content) -> some View {
+        content
+            .background(legacyFill, in: shape.anyShape)
+            .overlay(shape.anyShape.stroke(legacyStroke, lineWidth: 1))
+    }
+}
+
+/// v2.4.0：卡片 / 面板级玻璃（Toast、入口卡、统计卡、常规卡片）。
+/// iOS 26+ 用 `.glassEffect(.regular, in: RoundedRectangle(cornerRadius:))`；低版本保持原有渐变卡面 + 细描边。
+struct LedgerGlassPanelModifier: ViewModifier {
+    var cornerRadius: CGFloat = 22
+    var tint: Color? = nil
+    var tintOpacity: Double = 0.20
+    var legacyFills: [Color]? = nil
+    var legacyStrokes: [Color]? = nil
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(glassValue, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            legacyBody(content)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private var glassValue: Glass {
+        if let tint = tint {
+            return .regular.tint(tint.opacity(tintOpacity))
+        }
+        return .regular
+    }
+
+    private func legacyBody(_ content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let fills = legacyFills ?? [Theme.cardFill, Theme.cardFill2]
+        let strokes = legacyStrokes ?? [Theme.cardHighlight, tint?.opacity(0.36) ?? Theme.cardStroke]
+        return content
+            .background(
+                shape.fill(LinearGradient(colors: fills, startPoint: .topLeading, endPoint: .bottomTrailing))
+            )
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(colors: strokes, startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                )
+            )
+    }
+}
+
+/// v2.4.0：把相邻的玻璃元素放进同一个 GlassEffectContainer，共享采样并提升渲染性能；低版本直接透传。
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat
+    private let content: Content
+
+    init(spacing: CGFloat = 4, @ViewBuilder content: () -> Content) {
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    var body: some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                GlassEffectContainer(spacing: spacing) { content }
+            } else {
+                content
+            }
+        }
+    }
+}
+
+/// v2.4.0：芯片按钮的按压反馈。iOS 26+ 交给 `.glassEffect(...interactive())` 的原生按压高光 / 回弹，
+/// 不再叠加自定义缩放动画；低版本保持原来的 0.07s 轻弹。
+struct GlassChipButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.96
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        if #available(iOS 26.0, *) {
+            configuration.label
+        } else {
+            configuration.label
+                .opacity(configuration.isPressed ? 0.86 : 1)
+                .scaleEffect(configuration.isPressed ? scale : 1)
+                .animation(.easeOut(duration: 0.07), value: configuration.isPressed)
+        }
+    }
+}
+
+extension View {
+    func ledgerGlassChip(tint: Color = Theme.mint,
+                         isSelected: Bool = false,
+                         shape: LedgerGlassShape = .capsule,
+                         alwaysTint: Bool = false,
+                         interactive: Bool = true) -> some View {
+        modifier(LedgerGlassChipModifier(tint: tint, isSelected: isSelected, shape: shape, alwaysTint: alwaysTint, interactive: interactive))
+    }
+
+    func ledgerGlassPanel(cornerRadius: CGFloat = 22,
+                          tint: Color? = nil,
+                          tintOpacity: Double = 0.20,
+                          legacyFills: [Color]? = nil,
+                          legacyStrokes: [Color]? = nil) -> some View {
+        modifier(LedgerGlassPanelModifier(cornerRadius: cornerRadius,
+                                          tint: tint,
+                                          tintOpacity: tintOpacity,
+                                          legacyFills: legacyFills,
+                                          legacyStrokes: legacyStrokes))
+    }
+}
+
 struct CardModifier: ViewModifier {
     var padding: CGFloat = 18
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(
-                        LinearGradient(colors: [Theme.cardFill, Theme.cardFill2],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(colors: [Theme.cardHighlight, Theme.cardStroke],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 1
-                    )
-            )
+            .ledgerGlassPanel(cornerRadius: 22)
             // v2.3.5：卡片不再投阴影（离屏合成掉帧），层次靠渐变卡面 + 高光细描边
+            // v2.4.0：iOS 26+ 换成系统原生 Liquid Glass 面板
     }
 }
 
 /// v2.3.3：跟随主题色的柔和渐变铺底 / 光晕（目标卡、周回顾、冷静池等）
+/// v2.4.0：iOS 26+ 换成带轻 tint 的原生 Liquid Glass 卡片，低版本保持渐变铺底。
 struct TintedCardModifier: ViewModifier {
     var tint: Color
     var padding: CGFloat = 18
     var strength: Double = 0.28
+
     func body(content: Content) -> some View {
-        content
+        let base = content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(
-                        LinearGradient(colors: [Theme.cardFill, Theme.cardFill2],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+        Group {
+            if #available(iOS 26.0, *) {
+                base.glassEffect(.regular.tint(tint.opacity(min(0.32, strength * 0.75))),
+                                 in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            } else {
+                base
+                    .background(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(
+                                LinearGradient(colors: [Theme.cardFill, Theme.cardFill2],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                            )
+                            .overlay(
+                                ZStack {
+                                    RadialGradient(colors: [tint.opacity(strength), .clear],
+                                                   center: .topTrailing, startRadius: 4, endRadius: 280)
+                                    LinearGradient(colors: [tint.opacity(strength * 0.35), .clear],
+                                                   startPoint: .bottomLeading, endPoint: .topTrailing)
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            )
                     )
                     .overlay(
-                        ZStack {
-                            RadialGradient(colors: [tint.opacity(strength), .clear],
-                                           center: .topTrailing, startRadius: 4, endRadius: 280)
-                            LinearGradient(colors: [tint.opacity(strength * 0.35), .clear],
-                                           startPoint: .bottomLeading, endPoint: .topTrailing)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(colors: [Theme.cardHighlight, tint.opacity(0.36)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                lineWidth: 1
+                            )
                     )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(colors: [Theme.cardHighlight, tint.opacity(0.36)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 1
-                    )
-            )
-            // v2.3.5：去掉跟随主题色的投影，保留渐变卡面 + 顶部光晕 + 主题色描边
+            }
+        }
+        // v2.3.5：去掉跟随主题色的投影，保留渐变卡面 + 顶部光晕 + 主题色描边
     }
 }
 
@@ -312,21 +495,11 @@ struct ChipButton: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .background(
-                LinearGradient(
-                    colors: isOn ? [tint.opacity(0.26), tint.opacity(0.10)] : [Theme.controlFill, Theme.controlFillSoft],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(isOn ? tint.opacity(0.8) : Theme.stroke, lineWidth: 1)
-            )
             .foregroundStyle(isOn ? tint : Theme.text.opacity(0.85))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .ledgerGlassChip(tint: tint, isSelected: isOn, shape: .capsule)
+            .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.96))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 }
 
@@ -414,18 +587,12 @@ struct StatCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: highlight ? [tint.opacity(0.24), Theme.cardFill2] : [Theme.cardFill, Theme.cardFill2],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(highlight ? tint.opacity(0.38) : Theme.stroke, lineWidth: 1)
+        .ledgerGlassPanel(
+            cornerRadius: 22,
+            tint: highlight ? tint : nil,
+            tintOpacity: 0.22,
+            legacyFills: highlight ? [tint.opacity(0.24), Theme.cardFill2] : [Theme.cardFill, Theme.cardFill2],
+            legacyStrokes: highlight ? [tint.opacity(0.38), tint.opacity(0.38)] : [Theme.stroke, Theme.stroke]
         )
     }
 }
@@ -461,10 +628,10 @@ struct ToastHost: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Theme.toastBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Theme.stroke, lineWidth: 1)
+                .ledgerGlassPanel(
+                    cornerRadius: 14,
+                    legacyFills: [Theme.toastBg, Theme.toastBg],
+                    legacyStrokes: [Theme.stroke, Theme.stroke]
                 )
                 .padding(.horizontal, 20)
                 .padding(.bottom, hSize == .regular ? 22 : 88)

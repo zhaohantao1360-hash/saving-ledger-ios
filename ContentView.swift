@@ -143,11 +143,70 @@ struct ContentView: View {
 
 // MARK: - iPhone: bottom tab bar
 
-/// v2.3.5：不再用 TabView 把 4 个页面常驻挂载。
-/// 以前 TabView 会同时保留 Home / Stats（Swift Charts）/ Challenge（365 天网格）/ Settings 四棵树，
-/// 点记账按钮或切任何状态时四页都可能跟着重算。现在 ZStack 里只按需挂载当前 Tab 那一页，
-/// 其余页面彻底不存在于视图树中；底部悬浮栏用 safeAreaInset 固定在下方。
+/// v2.4.0：iPhone 根视图。
+/// - iOS 26+：系统原生 `TabView(selection:)` + `Tab(...)`，由系统渲染真正的 GPU 原生悬浮液态玻璃胶囊 TabBar
+///   （光学折射、水滴滑块、物理回弹、120fps 零卡顿），不再隐藏 tabBar，也不再自绘 FloatingTabBar。
+/// - iOS 16–25：保留 v2.3.5 的按需单页挂载 ZStack + 悬浮 FloatingTabBar 回退。
 struct CompactRootView: View {
+    @Binding var tab: AppTab
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            LiquidGlassTabRoot(tab: $tab)
+        } else {
+            LegacyCompactRootView(tab: $tab)
+        }
+    }
+}
+
+/// v2.4.0：iOS 26+ 原生 Liquid Glass TabView。
+/// 不调用 `.toolbar(.hidden, for: .tabBar)`，系统会自动把 4 个 Tab 渲染成悬浮液态玻璃胶囊条。
+@available(iOS 26.0, *)
+struct LiquidGlassTabRoot: View {
+    @Binding var tab: AppTab
+
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab(value: AppTab.home) {
+                NavigationStack {
+                    HomeView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            } label: {
+                Label(AppTab.home.title, systemImage: AppTab.home.icon)
+            }
+            Tab(value: AppTab.stats) {
+                NavigationStack {
+                    StatsView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            } label: {
+                Label(AppTab.stats.title, systemImage: AppTab.stats.icon)
+            }
+            Tab(value: AppTab.challenge) {
+                NavigationStack {
+                    ChallengeView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            } label: {
+                Label(AppTab.challenge.title, systemImage: AppTab.challenge.icon)
+            }
+            Tab(value: AppTab.settings) {
+                NavigationStack {
+                    SettingsView()
+                        .toolbarBackground(.hidden, for: .navigationBar)
+                }
+            } label: {
+                Label(AppTab.settings.title, systemImage: AppTab.settings.icon)
+            }
+        }
+        .tint(Theme.mint)
+    }
+}
+
+/// v2.3.5：不再用 TabView 把 4 个页面常驻挂载。
+/// iOS 16–25 回退分支：ZStack 里只按需挂载当前 Tab 那一页，底部悬浮栏用 safeAreaInset 固定在下方。
+struct LegacyCompactRootView: View {
     @Binding var tab: AppTab
 
     var body: some View {
@@ -184,13 +243,12 @@ struct CompactRootView: View {
     }
 }
 
-// MARK: - v2.3.4 Floating capsule tab bar (iPhone)
-// 去掉实时 .ultraThinMaterial 模糊与大阴影：改用高不透明度渐变底 + 轻阴影，
-// 选中胶囊用 matchedGeometryEffect 做干脆的弹簧滑块，点击零延迟切换。
+// MARK: - v2.3.4 / v2.4.0 Floating capsule tab bar (iPhone, iOS 16–25 fallback)
+// v2.4.0：iOS 26+ 已改用系统原生 Liquid Glass TabView，这个自绘底栏只服务 iOS 16–25。
+// 去掉 matchedGeometryEffect 滑块身份证，改用轻量条件胶囊高亮，点击零延迟切换。
 
 struct FloatingTabBar: View {
     @Binding var tab: AppTab
-    @Namespace private var pillNS
 
     private func tint(_ t: AppTab) -> Color {
         switch t {
@@ -209,9 +267,7 @@ struct FloatingTabBar: View {
                 Button {
                     guard tab != t else { return }
                     Haptics.selection()
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                        tab = t
-                    }
+                    tab = t
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon)
@@ -222,22 +278,17 @@ struct FloatingTabBar: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .foregroundStyle(on ? c : Theme.subtext)
                     .background(
-                        ZStack {
-                            if on {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [c.opacity(0.26), c.opacity(0.12)],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing
-                                        )
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                            .stroke(c.opacity(0.35), lineWidth: 1)
-                                    )
-                                    .matchedGeometryEffect(id: "floatingTabPill", in: pillNS)
-                            }
-                        }
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: on ? [c.opacity(0.26), c.opacity(0.12)] : [Color.clear, Color.clear],
+                                    startPoint: .topLeading, endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(c.opacity(on ? 0.35 : 0), lineWidth: 1)
                     )
                     .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
@@ -312,7 +363,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2.3.5 · iPhone + iPad 通用")
+                Text(store.appVersionText + " · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }

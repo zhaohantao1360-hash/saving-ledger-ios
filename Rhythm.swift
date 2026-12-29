@@ -792,17 +792,18 @@ struct RecoveryCardView: View {
                 } label: {
                     Text("✕")
                         .font(.caption2.weight(.bold))
-                        .frame(width: 28, height: 28)
-                        .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(width: 32, height: 32)
                         .foregroundStyle(Theme.subtext)
+                        .ledgerGlassChip(shape: .capsule)
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GlassChipButtonStyle(scale: 0.94))
                 .accessibilityLabel("这次先跳过")
             }
             Text("最近忙也没关系，随时能接上。")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
-            Text(info.overdue ? "「" + goal.name + "」有一个定投计划还等着确认，点一下就好。" : "「" + goal.name + "」距离上次存入已经 \(info.days) 天了。")
+            Text(recoveryMessage)
                 .font(.caption)
                 .foregroundStyle(Theme.subtext)
                 .fixedSize(horizontal: false, vertical: true)
@@ -850,6 +851,13 @@ struct RecoveryCardView: View {
                 .environmentObject(store)
         }
     }
+
+    private var recoveryMessage: String {
+        if info.overdue {
+            return "「" + goal.name + "」有一个定投计划还等着确认，点一下就好。"
+        }
+        return "「" + goal.name + "」距离上次存入已经 \(info.days) 天了。"
+    }
 }
 
 // MARK: - Weekly review card
@@ -872,11 +880,12 @@ struct WeeklyReviewCardView: View {
                     } label: {
                         Text("✕")
                             .font(.caption2.weight(.bold))
-                            .frame(width: 28, height: 28)
-                            .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .frame(width: 32, height: 32)
                             .foregroundStyle(Theme.subtext)
+                            .ledgerGlassChip(shape: .capsule)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(GlassChipButtonStyle(scale: 0.94))
                     .accessibilityLabel("这周先跳过")
                 }
             }
@@ -929,10 +938,12 @@ struct WeeklyReviewCardView: View {
             Text("这周存钱感觉怎么样？")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.text)
-            HStack(spacing: 8) {
-                weeklyOption("😌 很轻松", "easy")
-                weeklyOption("😮‍💨 有点吃力", "hard")
-                weeklyOption("🫠 没顾上", "missed")
+            GlassGroup(spacing: 4) {
+                HStack(spacing: 8) {
+                    weeklyOption("😌 很轻松", "easy")
+                    weeklyOption("😮‍💨 有点吃力", "hard")
+                    weeklyOption("🫠 没顾上", "missed")
+                }
             }
         }
     }
@@ -947,11 +958,11 @@ struct WeeklyReviewCardView: View {
                 .minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
-                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
                 .foregroundStyle(Theme.text)
+                .ledgerGlassChip(tint: Theme.violet, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 
     @ViewBuilder
@@ -1020,10 +1031,11 @@ struct WeeklyAdviceView: View {
                 .minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .background(primary ? Theme.mint.opacity(0.22) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .foregroundStyle(primary ? Theme.mint : Theme.text)
+                .ledgerGlassChip(tint: Theme.mint, isSelected: primary, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassChipButtonStyle(scale: 0.96))
     }
 }
 

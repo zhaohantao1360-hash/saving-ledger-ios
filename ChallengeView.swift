@@ -74,45 +74,52 @@ struct ChallengeView: View {
 
     // MARK: Section picker (挑战 / 定投计划 / 冷静池)
 
+    @ViewBuilder
     private var sectionPicker: some View {
-        HStack(spacing: 4) {
-            ForEach(ChallengeSection.allCases) { sec in
-                let on = router.challengeSection == sec
-                Button {
-                    router.challengeSection = sec
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(sec.shortTitle)
-                            .font(.footnote.weight(.semibold))
-                            .lineLimit(1)
-                        if let n = badgeCount(sec), n > 0 {
-                            Text("\(n)")
-                                .font(.system(size: 10, weight: .bold))
-                                .monospacedDigit()
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Theme.gold.opacity(0.22), in: Capsule())
-                                .foregroundStyle(Theme.gold)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(on ? Theme.mint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(on ? Theme.mint.opacity(0.4) : Color.clear, lineWidth: 1)
-                    )
-                    .foregroundStyle(on ? Theme.mint : Theme.subtext)
-                }
-                .buttonStyle(.plain)
+        if #available(iOS 26.0, *) {
+            GlassGroup(spacing: 4) {
+                HStack(spacing: 6) { sectionButtons }
             }
+        } else {
+            HStack(spacing: 4) { sectionButtons }
+                .padding(4)
+                .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.stroke, lineWidth: 1)
+                )
         }
-        .padding(4)
-        .background(Theme.controlFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.stroke, lineWidth: 1)
-        )
+    }
+
+    @ViewBuilder
+    private var sectionButtons: some View {
+        ForEach(ChallengeSection.allCases) { sec in
+            let on = router.challengeSection == sec
+            Button {
+                router.challengeSection = sec
+            } label: {
+                HStack(spacing: 4) {
+                    Text(sec.shortTitle)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                    if let n = badgeCount(sec), n > 0 {
+                        Text("\(n)")
+                            .font(.system(size: 10, weight: .bold))
+                            .monospacedDigit()
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Theme.gold.opacity(0.22), in: Capsule())
+                            .foregroundStyle(Theme.gold)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .foregroundStyle(on ? Theme.mint : Theme.subtext)
+                .ledgerGlassChip(tint: Theme.mint, isSelected: on, shape: .capsule)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(GlassChipButtonStyle(scale: 0.97))
+        }
     }
 
     private func badgeCount(_ sec: ChallengeSection) -> Int? {

@@ -95,26 +95,28 @@ struct QuickToolsRow: View {
     @EnvironmentObject private var router: AppRouter
 
     var body: some View {
-        HStack(spacing: 9) {
-            toolButton(icon: "📅",
-                       title: "定投计划",
-                       subtitle: store.state.recurringPlans.isEmpty ? "还没设置" : "\(store.state.recurringPlans.count) 个计划",
-                       badge: store.duePlans.isEmpty ? nil : "\(store.duePlans.count) 待确认",
-                       badgeTint: Theme.gold,
-                       bg: [Theme.amberCardTop, Theme.amberCardBottom],
-                       iconBg: [Color(hex: 0xFDE68A), Color(hex: 0xF59E0B)]) {
-                router.challengeSection = .plans
-                router.tab = .challenge
-            }
-            toolButton(icon: "🧊",
-                       title: "冷静池",
-                       subtitle: store.activeCooldownItems.isEmpty ? "想买先放一放" : "\(store.activeCooldownItems.count) 件冷却中",
-                       badge: store.activeCooldownItems.isEmpty ? nil : "\(store.activeCooldownItems.count) 件",
-                       badgeTint: Theme.sky,
-                       bg: [Theme.iceCardTop, Theme.iceCardBottom],
-                       iconBg: [Color(hex: 0xBFDBFE), Color(hex: 0x38BDF8)]) {
-                router.challengeSection = .cooldown
-                router.tab = .challenge
+        GlassGroup(spacing: 4) {
+            HStack(spacing: 9) {
+                toolButton(icon: "📅",
+                           title: "定投计划",
+                           subtitle: store.state.recurringPlans.isEmpty ? "还没设置" : "\(store.state.recurringPlans.count) 个计划",
+                           badge: store.duePlans.isEmpty ? nil : "\(store.duePlans.count) 待确认",
+                           badgeTint: Theme.gold,
+                           bg: [Theme.amberCardTop, Theme.amberCardBottom],
+                           iconBg: [Color(hex: 0xFDE68A), Color(hex: 0xF59E0B)]) {
+                    router.challengeSection = .plans
+                    router.tab = .challenge
+                }
+                toolButton(icon: "🧊",
+                           title: "冷静池",
+                           subtitle: store.activeCooldownItems.isEmpty ? "想买先放一放" : "\(store.activeCooldownItems.count) 件冷却中",
+                           badge: store.activeCooldownItems.isEmpty ? nil : "\(store.activeCooldownItems.count) 件",
+                           badgeTint: Theme.sky,
+                           bg: [Theme.iceCardTop, Theme.iceCardBottom],
+                           iconBg: [Color(hex: 0xBFDBFE), Color(hex: 0x38BDF8)]) {
+                    router.challengeSection = .cooldown
+                    router.tab = .challenge
+                }
             }
         }
     }
@@ -161,17 +163,17 @@ struct QuickToolsRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: bg, startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(badgeTint.opacity(0.36), lineWidth: 1)
+            .ledgerGlassPanel(
+                cornerRadius: 16,
+                tint: badgeTint,
+                tintOpacity: 0.18,
+                legacyFills: bg,
+                legacyStrokes: [badgeTint.opacity(0.36), badgeTint.opacity(0.36)]
             )
             // v2.3.5：入口卡去掉离屏阴影，改用更清晰的彩色描边
+            // v2.4.0：iOS 26+ 换成带轻 tint 的原生液态玻璃入口卡
         }
-        .buttonStyle(PressButtonStyle(scale: 0.98))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.98))
     }
 }
 

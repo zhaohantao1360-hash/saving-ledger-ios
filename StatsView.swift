@@ -131,17 +131,27 @@ struct StatsView: View {
         .navigationTitle("统计")
     }
 
+    @ViewBuilder
     private var statsSubTabs: some View {
-        HStack(spacing: 4) {
-            statsSubTabButton("💰 存钱", "save")
-            statsSubTabButton("💸 花钱", "expense")
+        if #available(iOS 26.0, *) {
+            GlassGroup(spacing: 4) {
+                HStack(spacing: 6) {
+                    statsSubTabButton("💰 存钱", "save")
+                    statsSubTabButton("💸 花钱", "expense")
+                }
+            }
+        } else {
+            HStack(spacing: 4) {
+                statsSubTabButton("💰 存钱", "save")
+                statsSubTabButton("💸 花钱", "expense")
+            }
+            .padding(4)
+            .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Theme.stroke, lineWidth: 1)
+            )
         }
-        .padding(4)
-        .background(Theme.controlFillSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.stroke, lineWidth: 1)
-        )
     }
 
     private func statsSubTabButton(_ title: String, _ key: String) -> some View {
@@ -153,15 +163,11 @@ struct StatsView: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? tint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(on ? tint.opacity(0.35) : Color.clear, lineWidth: 1)
-                )
                 .foregroundStyle(on ? tint : Theme.subtext)
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PressButtonStyle(scale: 0.97))
+        .buttonStyle(GlassChipButtonStyle(scale: 0.97))
     }
 
     @ViewBuilder

@@ -176,12 +176,11 @@ struct SettingsView: View {
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
-                        .background(Theme.controlFill, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
                         .foregroundStyle(Theme.mint)
+                        .ledgerGlassChip(tint: Theme.mint, shape: .capsule)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(PressButtonStyle(scale: 0.96))
+                .buttonStyle(GlassChipButtonStyle(scale: 0.96))
                 .accessibilityLabel("切换外观，当前" + themeMode.label)
                 .accessibilityHint("点按循环切换跟随系统、白天、夜间")
             }
@@ -433,7 +432,7 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Text(budget > 0 ? "每月支出预算 " + Money.s(budget) + "，在「统计 → 花钱」里看本月进度和剩余额度。" : "还没设置每月支出预算。设一个数，花钱统计里就能看到进度条和剩余额度；不设也不影响记账。")
+            Text(budgetHintText(budget))
                 .font(.footnote)
                 .foregroundStyle(Theme.subtext)
                 .fixedSize(horizontal: false, vertical: true)
@@ -441,6 +440,13 @@ struct SettingsView: View {
             kvRow("每月预算", budget > 0 ? Money.s(budget) : "未设置")
         }
         .card()
+    }
+
+    private func budgetHintText(_ budget: Double) -> String {
+        if budget > 0 {
+            return "每月支出预算 " + Money.s(budget) + "，在「统计 → 花钱」里看本月进度和剩余额度。"
+        }
+        return "还没设置每月支出预算。设一个数，花钱统计里就能看到进度条和剩余额度；不设也不影响记账。"
     }
 
     // MARK: Backup & export
@@ -653,7 +659,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             kvRow("版本", "存钱小账本 " + store.appVersionText)
             kvRow("设备", "iPhone + iPad 通用 · iOS 16.0+")
-            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.3.5 新增：根治 iOS 滑动与记账卡顿——iPhone 底栏改成按需单页挂载（只保留当前 Tab，不再用 TabView 常驻 4 页，Swift Charts 与 365 天网格不再跟着重算），导航栏背景隐藏；滚动列表里的卡片、统计卡、花钱卡、提交按钮、流水图标、圆环弧线全部去掉离屏阴影，改用渐变卡面 + 高光细描边，全屏只留 Hero 主卡与悬浮底栏两处轻阴影，圆环整体栅格化且不包文字；记账表单改为独立状态，输入金额备注、切分类不再带动 Hero / 圆环 / 流水整页重算；流水与支出明细首屏只建 30 条 + 「展开更多」；去抖落盘在后台队列执行，主线程不再同步编码。\n\nv2.3.4 新增：流畅度专项优化——悬浮底栏去掉实时 .ultraThinMaterial 模糊，改为高不透明度渐变底 + 轻阴影 + matchedGeometryEffect 弹簧滑块，切 Tab 更跟手；全局卡片投影收紧、背景渐变一次性栅格化；写盘与小组件快照改为 200ms 去抖异步（进后台立即落盘），触觉反馈发生器复用，按钮反馈动画收紧到 0.07s，日期计算统一复用缓存 Calendar 与单次 eta 计算。\n\nv2.3.3 新增：视觉与质感全面翻新——翡翠-薄荷渐变「全部目标加起来」主卡、跟随目标主题色的柔和渐变圆环卡（加粗双色渐变进度弧 + 发光端点圆点）、桃橙-珊瑚渐变「本月花出」卡与预算微进度条、语义淡色渐变入口（定投计划暖琥珀 / 冷静池冰蓝 / 本周回顾淡紫↔翡翠）、彩色渐变图标徽章与分类小图标、双色渐变 + 彩色投影主按钮、iPhone 悬浮胶囊底栏、白天 #F5F7FC / 夜间 #080D18 背景与柔影玻璃卡、桌面小组件主题渐变底与更饱满的渐变进度环。\n\nv2.3.2 新增：桌面小组件（小号进度环 + 中号本月花出 / 全部已存 / 连签天数，可一键记存钱或记花钱）、锁屏进度环小组件；总览「全部目标加起来 / 本月花出」双卡片、存入|取出|花钱与统计页存钱|花钱切换栏改成整块可点的 44pt 热区，金额框点任意位置都能弹出数字键盘。用付费证书签名时，请同时勾选/保留主 App 与小组件的 App Group：group.com.zhaohantao.savingledger，否则小组件会提示「打开 App 同步数据」。\n\nv2.3.1：跟随系统 / 白天 / 夜间外观模式；暂停到期自动恢复；免打扰截止日口径统一；圆环读屏标签补全当前数值。之前 v2.2 已支持日常支出记账、语音记账与本地自然语言解析、每周每月花钱统计、可花可省分析和每月支出预算。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
+            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.4.0 新增：原生 Liquid Glass 液态玻璃版（iOS 26+ 启用，基于 Xcode 26 / iOS 26.5 SDK 编译，仍兼容 iOS 16.0+）——iPhone 底部导航换回系统原生 TabView，由系统渲染 GPU 原生悬浮液态玻璃胶囊 TabBar（光学折射、水滴滑块、物理回弹）；快捷金额、「按计划 / 零钱凑整」、分类胶囊、模式切换、目标切换、编辑 / 语音记账 / 调整计划 / 歇一会儿等按钮全部换成原生 .glassEffect(.regular.tint(...).interactive()) 玻璃胶囊，点击自带原生按压高光与回弹；常规卡片、统计卡、Toast、定投入口卡改用 .glassEffect 玻璃面板 + GlassEffectContainer（保留翡翠-薄荷「全部目标加起来」与桃橙「本月花出」渐变主卡）；iOS 16–25 自动回退到原来的渐变 + 描边样式。\n\nv2.3.5 新增：根治 iOS 滑动与记账卡顿——iPhone 底栏改成按需单页挂载（只保留当前 Tab，不再用 TabView 常驻 4 页，Swift Charts 与 365 天网格不再跟着重算），导航栏背景隐藏；滚动列表里的卡片、统计卡、花钱卡、提交按钮、流水图标、圆环弧线全部去掉离屏阴影，改用渐变卡面 + 高光细描边，全屏只留 Hero 主卡与悬浮底栏两处轻阴影，圆环整体栅格化且不包文字；记账表单改为独立状态，输入金额备注、切分类不再带动 Hero / 圆环 / 流水整页重算；流水与支出明细首屏只建 30 条 + 「展开更多」；去抖落盘在后台队列执行，主线程不再同步编码。\n\nv2.3.4 新增：流畅度专项优化——悬浮底栏去掉实时 .ultraThinMaterial 模糊，改为高不透明度渐变底 + 轻阴影 + matchedGeometryEffect 弹簧滑块，切 Tab 更跟手；全局卡片投影收紧、背景渐变一次性栅格化；写盘与小组件快照改为 200ms 去抖异步（进后台立即落盘），触觉反馈发生器复用，按钮反馈动画收紧到 0.07s，日期计算统一复用缓存 Calendar 与单次 eta 计算。\n\nv2.3.3 新增：视觉与质感全面翻新——翡翠-薄荷渐变「全部目标加起来」主卡、跟随目标主题色的柔和渐变圆环卡（加粗双色渐变进度弧 + 发光端点圆点）、桃橙-珊瑚渐变「本月花出」卡与预算微进度条、语义淡色渐变入口（定投计划暖琥珀 / 冷静池冰蓝 / 本周回顾淡紫↔翡翠）、彩色渐变图标徽章与分类小图标、双色渐变 + 彩色投影主按钮、iPhone 悬浮胶囊底栏、白天 #F5F7FC / 夜间 #080D18 背景与柔影玻璃卡、桌面小组件主题渐变底与更饱满的渐变进度环。\n\nv2.3.2 新增：桌面小组件（小号进度环 + 中号本月花出 / 全部已存 / 连签天数，可一键记存钱或记花钱）、锁屏进度环小组件；总览「全部目标加起来 / 本月花出」双卡片、存入|取出|花钱与统计页存钱|花钱切换栏改成整块可点的 44pt 热区，金额框点任意位置都能弹出数字键盘。用付费证书签名时，请同时勾选/保留主 App 与小组件的 App Group：group.com.zhaohantao.savingledger，否则小组件会提示「打开 App 同步数据」。\n\nv2.3.1：跟随系统 / 白天 / 夜间外观模式；暂停到期自动恢复；免打扰截止日口径统一；圆环读屏标签补全当前数值。之前 v2.2 已支持日常支出记账、语音记账与本地自然语言解析、每周每月花钱统计、可花可省分析和每月支出预算。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
                 .font(.caption)
                 .foregroundStyle(Theme.subtext)
                 .fixedSize(horizontal: false, vertical: true)
