@@ -1,0 +1,589 @@
+import WidgetKit
+import SwiftUI
+import UIKit
+
+// MARK: - Timeline
+
+struct SavingLedgerEntry: TimelineEntry {
+    let date: Date
+    let snapshot: WidgetSnapshot?
+}
+
+struct SavingLedgerProvider: TimelineProvider {
+    func placeholder(in context: Context) -> SavingLedgerEntry {
+        SavingLedgerEntry(date: Date(), snapshot: WidgetSnapshot.sample)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (SavingLedgerEntry) -> Void) {
+        if context.isPreview {
+            completion(SavingLedgerEntry(date: Date(), snapshot: WidgetSnapshot.sample))
+        } else {
+            completion(SavingLedgerEntry(date: Date(), snapshot: WidgetSharedStore.load()))
+        }
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<SavingLedgerEntry>) -> Void) {
+        let entry = SavingLedgerEntry(date: Date(), snapshot: WidgetSharedStore.load())
+        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
+        completion(Timeline(entries: [entry], policy: .after(next)))
+    }
+}
+
+// MARK: - Palette
+
+private func widgetDyn(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1) -> Color {
+    Color(UIColor { traits in
+        let hex = traits.userInterfaceStyle == .dark ? dark : light
+        let r = CGFloat((hex >> 16) & 0xff) / 255.0
+        let g = CGFloat((hex >> 8) & 0xff) / 255.0
+        let b = CGFloat(hex & 0xff) / 255.0
+        return UIColor(red: r, green: g, blue: b, alpha: alpha)
+    })
+}
+
+struct WidgetPalette {
+    let accent: Color
+    let text: Color
+    let subtext: Color
+    let coral: Color
+    let gold: Color
+    let track: Color
+    let stroke: Color
+    let bgTop: Color
+    let bgBottom: Color
+
+    static func forAccent(_ key: String) -> WidgetPalette {
+        let pair: (light: UInt32, dark: UInt32)
+        switch key {
+        case "sky": pair = (0x1D4ED8, 0x60A5FA)
+        case "amber": pair = (0xA84B08, 0xFBBF24)
+        case "violet": pair = (0x6D28D9, 0xA78BFA)
+        case "coral": pair = (0xA8380B, 0xFB923C)
+        default: pair = (0x036B4C, 0x34D399)
+        }
+        return WidgetPalette(
+            accent: widgetDyn(pair.light, pair.dark),
+            text: widgetDyn(0x0F172A, 0xF8FAFC),
+            subtext: widgetDyn(0x475569, 0x94A3B8),
+            coral: widgetDyn(0xA8380B, 0xFB923C),
+            gold: widgetDyn(0xA84B08, 0xFBBF24),
+            track: widgetDyn(0x0F172A, 0xFFFFFF, alpha: 0.10),
+            stroke: widgetDyn(0x0F172A, 0xFFFFFF, alpha: 0.10),
+            bgTop: widgetDyn(0xFFFFFF, 0x17212B),
+            bgBottom: widgetDyn(0xF4F6F9, 0x121922)
+        )
+    }
+}
+
+// MARK: - Formatting helpers
+
+private func percentText(_ p: Double) -> String {
+    let v = p.isFinite ? p : 0
+    return "\(Int((max(0, min(1, v)) * 100).rounded()))%"
+}
+
+private func moneyText(_ value: Double) -> String {
+    let v = value.isFinite ? value : 0
+    let f = NumberFormatter()
+    f.numberStyle = .decimal
+    f.locale = Locale(identifier: "zh_CN")
+    f.maximumFractionDigits = abs(v - v.rounded()) < 0.005 ? 0 : 2
+    f.minimumFractionDigits = 0
+    let s = f.string(from: NSNumber(value: v)) ?? String(format: "%.0f", v)
+    return "¥" + s
+}
+
+/// 去掉状态文字里的 emoji 前缀也没关系，直接展示；太长时由 lineLimit 截断。
+private func cleanStatus(_ text: String) -> String {
+    text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+// MARK: - iOS 16 / 17 compatibility helpers
+
+extension View {
+    @ViewBuilder
+    func widgetContainerBackground<Background: View>(@ViewBuilder _ background: () -> Background) -> some View {
+        if #available(iOS 17.0, *) {
+            self.containerBackground(for: .widget) { background() }
+        } else {
+            self.background(background())
+        }
+    }
+
+    @ViewBuilder
+    func widgetClearBackground() -> some View {
+        if #available(iOS 17.0, *) {
+            self.containerBackground(for: .widget) { Color.clear }
+        } else {
+            self
+        }
+    }
+
+    /// iOS 17 起系统自带 16pt 内容边距；iOS 16 需要自己加内边距。
+    @ViewBuilder
+    func widgetAdaptivePadding(_ pad: CGFloat = 14) -> some View {
+        if #available(iOS 17.0, *) {
+            self
+        } else {
+            self.padding(pad)
+        }
+    }
+}
+
+// MARK: - Shared visual pieces
+
+struct WidgetBackdrop: View {
+    let palette: WidgetPalette
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [palette.bgTop, palette.bgBottom], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [palette.accent.opacity(0.20), Color.clear], center: .topTrailing, startRadius: 2, endRadius: 240)
+        }
+    }
+}
+
+struct WidgetRing: View {
+    let percent: Double
+    let palette: WidgetPalette
+    var lineWidth: CGFloat = 8
+
+    private var clamped: Double {
+        let v = percent.isFinite ? percent : 0
+        return max(0, min(1, v))
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(palette.track, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            Circle()
+                .trim(from: 0, to: CGFloat(clamped))
+                .stroke(
+                    AngularGradient(gradient: Gradient(colors: [palette.accent.opacity(0.65), palette.accent]), center: .center),
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+        }
+    }
+}
+
+private func statusDotColor(_ kind: String, palette: WidgetPalette) -> Color {
+    if kind == "rest" { return widgetDyn(0x1D4ED8, 0x60A5FA) }
+    if kind == "soft" { return palette.gold }
+    return palette.accent
+}
+
+// MARK: - Small widget
+
+struct SmallWidgetView: View {
+    let snapshot: WidgetSnapshot?
+    let palette: WidgetPalette
+
+    var body: some View {
+        Group {
+            if let snap = snapshot, let goal = snap.goal {
+                goalContent(goal)
+            } else if snapshot != nil {
+                noGoalContent
+            } else {
+                fallbackContent
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetAdaptivePadding(14)
+    }
+
+    private func goalContent(_ goal: WidgetSnapshot.GoalInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(goal.emoji)
+                    .font(.system(size: 14))
+                Text(goal.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Circle()
+                    .fill(statusDotColor(goal.statusKind, palette: palette))
+                    .frame(width: 7, height: 7)
+            }
+            ZStack {
+                WidgetRing(percent: goal.percent, palette: palette, lineWidth: 8)
+                VStack(spacing: 0) {
+                    Text(percentText(goal.percent))
+                        .font(.system(size: 21, weight: .heavy, design: .rounded))
+                        .foregroundStyle(palette.text)
+                    Text(moneyText(goal.saved))
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(palette.accent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .padding(.horizontal, 8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 2)
+            Text(cleanStatus(goal.statusText))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(palette.subtext)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    private var noGoalContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("🌱").font(.system(size: 24))
+            Text("还没有目标")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(palette.text)
+            Text("打开 App 新建一个目标，这里就会显示进度。")
+                .font(.system(size: 10.5))
+                .foregroundStyle(palette.subtext)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var fallbackContent: some View {
+        VStack(spacing: 5) {
+            ZStack {
+                WidgetRing(percent: 0.42, palette: palette, lineWidth: 7)
+                    .opacity(0.32)
+                Text("42%")
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .foregroundStyle(palette.subtext.opacity(0.75))
+            }
+            .frame(width: 58, height: 58)
+            Text("打开 App 同步数据")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(palette.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text("记一笔后这里会显示目标进度")
+                .font(.system(size: 9.5))
+                .foregroundStyle(palette.subtext)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+}
+
+// MARK: - Medium widget
+
+struct MediumWidgetView: View {
+    let snapshot: WidgetSnapshot?
+    let palette: WidgetPalette
+
+    var body: some View {
+        Group {
+            if let snap = snapshot, let goal = snap.goal {
+                content(snap: snap, goal: goal)
+            } else if let snap = snapshot {
+                noGoalContent(snap: snap)
+            } else {
+                fallbackContent
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetAdaptivePadding(14)
+    }
+
+    private func content(snap: WidgetSnapshot, goal: WidgetSnapshot.GoalInfo) -> some View {
+        VStack(spacing: 7) {
+            HStack(alignment: .center, spacing: 10) {
+                // 左：当前目标进度环 + 名称
+                VStack(spacing: 3) {
+                    ZStack {
+                        WidgetRing(percent: goal.percent, palette: palette, lineWidth: 6)
+                        Text(percentText(goal.percent))
+                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                            .foregroundStyle(palette.text)
+                    }
+                    .frame(width: 50, height: 50)
+                    Text(goal.emoji + " " + goal.name)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text(cleanStatus(goal.statusText))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(palette.subtext)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .frame(width: 92)
+
+                // 右：本月花出 / 全部已存 / 连续存钱
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("本月花出")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(palette.subtext)
+                        Spacer(minLength: 2)
+                        Text(moneyText(snap.monthSpent))
+                            .font(.system(size: 17, weight: .heavy, design: .rounded))
+                            .foregroundStyle(palette.coral)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    if let budget = snap.monthBudget, budget > 0 {
+                        budgetBar(spent: snap.monthSpent, budget: budget)
+                    }
+                    HStack(alignment: .top, spacing: 6) {
+                        miniStat(title: "全部已存", value: moneyText(snap.totalSaved), tint: palette.accent)
+                        Spacer(minLength: 2)
+                        miniStat(title: "连续存钱", value: "🔥 \(snap.streakDays) 天", tint: palette.gold)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: .infinity)
+
+            // 底部两个快捷胶囊：iOS 17+ 用 Link 直达记存钱 / 记花钱；iOS 16 整块打开 App
+            HStack(spacing: 8) {
+                capsuleAction(title: "＋ 记存钱", url: "savingledger://add?mode=save", tint: palette.accent)
+                capsuleAction(title: "－ 记花钱", url: "savingledger://add?mode=expense", tint: palette.coral)
+            }
+        }
+    }
+
+    private func budgetBar(spent: Double, budget: Double) -> some View {
+        let ratio = budget > 0 ? max(0, min(1, spent / budget)) : 0
+        return VStack(alignment: .leading, spacing: 2) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(palette.track)
+                    Capsule()
+                        .fill(spent > budget ? palette.coral : palette.accent)
+                        .frame(width: max(0, geo.size.width * CGFloat(ratio)))
+                }
+            }
+            .frame(height: 5)
+            Text("预算 " + moneyText(budget) + " · 已用 " + percentText(ratio))
+                .font(.system(size: 9))
+                .foregroundStyle(palette.subtext)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+    }
+
+    private func miniStat(title: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .font(.system(size: 9.5))
+                .foregroundStyle(palette.subtext)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+
+    @ViewBuilder
+    private func capsuleAction(title: String, url: String, tint: Color) -> some View {
+        let pill = Text(title)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(tint.opacity(0.16), in: Capsule())
+            .overlay(Capsule().stroke(tint.opacity(0.36), lineWidth: 1))
+        if #available(iOS 17.0, *) {
+            Link(destination: URL(string: url) ?? URL(string: "savingledger://home")!) {
+                pill
+            }
+        } else {
+            pill
+        }
+    }
+
+    private func noGoalContent(snap: WidgetSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("🌱 还没有目标")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(palette.text)
+            Text("打开 App 新建一个存钱目标，这里就会显示进度环、本月花出和连续存钱天数。")
+                .font(.system(size: 11))
+                .foregroundStyle(palette.subtext)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                capsuleAction(title: "＋ 记存钱", url: "savingledger://add?mode=save", tint: palette.accent)
+                capsuleAction(title: "－ 记花钱", url: "savingledger://add?mode=expense", tint: palette.coral)
+            }
+        }
+    }
+
+    private var fallbackContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ZStack {
+                    WidgetRing(percent: 0.42, palette: palette, lineWidth: 6)
+                        .opacity(0.32)
+                    Text("42%")
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .foregroundStyle(palette.subtext.opacity(0.75))
+                }
+                .frame(width: 50, height: 50)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("打开 App 同步数据")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(palette.text)
+                    Text("如果一直不显示，请检查重签证书时是否保留 App Group：\(WidgetSharedStore.appGroupID)")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(palette.subtext)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Text("＋ 记存钱")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(palette.accent.opacity(0.55))
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background(palette.accent.opacity(0.08), in: Capsule())
+                Text("－ 记花钱")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(palette.coral.opacity(0.55))
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background(palette.coral.opacity(0.08), in: Capsule())
+            }
+        }
+    }
+}
+
+// MARK: - Lock screen accessory widgets
+
+struct AccessoryCircularView: View {
+    let snapshot: WidgetSnapshot?
+
+    var body: some View {
+        let goal = snapshot?.goal
+        let pct = goal?.percent ?? 0
+        Gauge(value: max(0, min(1, pct.isFinite ? pct : 0))) {
+            Text("存钱")
+        } currentValueLabel: {
+            Text(goal == nil ? "—" : percentText(pct))
+        }
+        .gaugeStyle(.accessoryCircularCapacity)
+    }
+}
+
+struct AccessoryRectangularView: View {
+    let snapshot: WidgetSnapshot?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let goal = snapshot?.goal {
+                Gauge(value: max(0, min(1, goal.percent.isFinite ? goal.percent : 0))) {
+                    EmptyView()
+                } currentValueLabel: {
+                    Text(percentText(goal.percent))
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .frame(width: 32, height: 32)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(goal.emoji + " " + goal.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text("已存 " + moneyText(goal.saved) + " / " + moneyText(goal.target))
+                        .font(.caption)
+                        .lineLimit(1)
+                    Text(cleanStatus(goal.statusText))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("存钱小账本")
+                        .font(.headline)
+                    Text(snapshot == nil ? "打开 App 同步数据" : "还没有目标")
+                        .font(.caption)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .widgetURL(URL(string: "savingledger://home"))
+    }
+}
+
+// MARK: - Entry views
+
+struct SavingLedgerWidgetEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: SavingLedgerEntry
+
+    private var palette: WidgetPalette {
+        WidgetPalette.forAccent(entry.snapshot?.goal?.accent ?? "mint")
+    }
+
+    var body: some View {
+        Group {
+            if family == .systemMedium {
+                MediumWidgetView(snapshot: entry.snapshot, palette: palette)
+            } else {
+                SmallWidgetView(snapshot: entry.snapshot, palette: palette)
+            }
+        }
+        .widgetContainerBackground { WidgetBackdrop(palette: palette) }
+        .widgetURL(URL(string: "savingledger://home"))
+    }
+}
+
+struct SavingLedgerAccessoryEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: SavingLedgerEntry
+
+    var body: some View {
+        Group {
+            if family == .accessoryRectangular {
+                AccessoryRectangularView(snapshot: entry.snapshot)
+            } else {
+                AccessoryCircularView(snapshot: entry.snapshot)
+            }
+        }
+        .widgetClearBackground()
+    }
+}
+
+// MARK: - Widgets
+
+struct SavingLedgerHomeWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "SavingLedgerWidget", provider: SavingLedgerProvider()) { entry in
+            SavingLedgerWidgetEntryView(entry: entry)
+        }
+        .configurationDisplayName("存钱小账本")
+        .description("当前目标进度环、本月花出、全部已存与连续存钱天数；点按底部胶囊一键记存钱或记花钱。")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct SavingLedgerLockScreenWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "SavingLedgerLockWidget", provider: SavingLedgerProvider()) { entry in
+            SavingLedgerAccessoryEntryView(entry: entry)
+        }
+        .configurationDisplayName("存钱进度（锁屏）")
+        .description("在锁屏上查看当前目标的存钱进度环。")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
+    }
+}
+
+@main
+struct SavingLedgerWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        SavingLedgerHomeWidget()
+        SavingLedgerLockScreenWidget()
+    }
+}

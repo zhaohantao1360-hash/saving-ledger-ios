@@ -401,12 +401,12 @@ struct ExpenseStatsView: View {
         Button(action: action) {
             Text(title)
                 .font(.footnote.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(on ? Theme.coral.opacity(0.2) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .foregroundStyle(on ? Theme.coral : Theme.subtext)
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(scale: 0.96))
     }
 
     private func rangeChip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
@@ -414,14 +414,15 @@ struct ExpenseStatsView: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 14)
-                .padding(.vertical, 7)
+                .frame(minHeight: 44)
                 .background(on ? Theme.coral.opacity(0.16) : Theme.controlFill, in: Capsule())
                 .overlay(
                     Capsule().stroke(on ? Theme.coral.opacity(0.6) : Theme.stroke, lineWidth: 1)
                 )
                 .foregroundStyle(on ? Theme.coral : Theme.subtext)
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(scale: 0.96))
     }
 
     // MARK: Stats grid

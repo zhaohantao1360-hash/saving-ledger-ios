@@ -42,11 +42,14 @@ final class AppRouter: ObservableObject {
     @Published var tab: AppTab = .home
     @Published var challengeSection: ChallengeSection = .challenge
     @Published var statsSection: String = "save"
+    /// v2.3.2：小组件深链 / 快捷入口自增，记一笔卡监听后自动聚焦金额框
+    @Published var recordFocusTick: Int = 0
 }
 
 struct ContentView: View {
     @StateObject private var store = Store()
     @StateObject private var router = AppRouter()
+    @AppStorage("saving-ledger-theme") private var themeSetting = "system"
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.scenePhase) private var scenePhase
 
@@ -69,9 +72,21 @@ struct ContentView: View {
         .environmentObject(router)
         .tint(Theme.mint)
         .appTheme()
-        .onAppear { store.endExpiredPauses() }
+        .onAppear {
+            store.endExpiredPauses()
+            store.syncWidgetSnapshot()
+        }
         .onChange(of: scenePhase) { phase in
-            if phase == .active { store.endExpiredPauses() }
+            if phase == .active {
+                store.endExpiredPauses()
+                store.syncWidgetSnapshot()
+            }
+        }
+        .onChange(of: themeSetting) { _ in
+            store.syncWidgetSnapshot()
+        }
+        .onOpenURL { url in
+            handleDeepLink(url)
         }
         .sheet(item: $store.completingGoal) { target in
             CompleteExitsSheet(goalId: target.id)
@@ -84,6 +99,40 @@ struct ContentView: View {
         .sheet(item: $store.newGoalCarry) { req in
             GoalEditorView(goal: nil, carryInitial: req.carry)
                 .environmentObject(store)
+        }
+    }
+
+    // MARK: - v2.3.2 Deep links (widget / shortcut)
+    // savingledger://home
+    // savingledger://add?mode=save | mode=out | mode=expense
+    // savingledger://stats?section=save | section=expense
+
+    private func handleDeepLink(_ url: URL) {
+        guard url.scheme?.lowercased() == "savingledger" else { return }
+        let host = (url.host ?? "").lowercased()
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let items = comps?.queryItems ?? []
+        func query(_ name: String) -> String? {
+            items.first(where: { $0.name == name })?.value?.lowercased()
+        }
+        switch host {
+        case "add":
+            router.tab = .home
+            switch query("mode") ?? "save" {
+            case "expense", "spend":
+                store.setRecordMode("expense")
+            case "out", "withdraw":
+                store.setRecordMode("out")
+            default:
+                store.setRecordMode("in")
+            }
+            router.recordFocusTick += 1
+        case "stats":
+            router.tab = .stats
+            let section = query("section") ?? query("tab") ?? "save"
+            router.statsSection = section == "expense" ? "expense" : "save"
+        default:
+            router.tab = .home
         }
     }
 }
@@ -154,7 +203,7 @@ struct SidebarView: View {
                 Text("存钱小账本")
                     .font(.title2.weight(.heavy))
                     .foregroundStyle(Theme.text)
-                Text("v2.3.1 · iPhone + iPad 通用")
+                Text("v2.3.2 · iPhone + iPad 通用")
                     .font(.caption)
                     .foregroundStyle(Theme.subtext)
             }
@@ -197,15 +246,16 @@ struct SidebarView: View {
                             Spacer()
                         }
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .background(tab == t ? Theme.mint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(tab == t ? Theme.mint.opacity(0.45) : Color.clear, lineWidth: 1)
                         )
                         .foregroundStyle(tab == t ? Theme.mint : Theme.text.opacity(0.85))
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(scale: 0.97))
                 }
             }
 

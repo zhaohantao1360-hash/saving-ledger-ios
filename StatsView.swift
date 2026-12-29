@@ -152,16 +152,16 @@ struct StatsView: View {
         } label: {
             Text(title)
                 .font(.footnote.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(on ? tint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(on ? tint.opacity(0.35) : Color.clear, lineWidth: 1)
                 )
                 .foregroundStyle(on ? tint : Theme.subtext)
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(scale: 0.97))
     }
 
     @ViewBuilder

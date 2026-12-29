@@ -226,15 +226,29 @@ struct ChipButton: View {
                 .font(.footnote.weight(.medium))
                 .lineLimit(1)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .background(isOn ? tint.opacity(0.22) : Theme.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(isOn ? tint.opacity(0.8) : Theme.stroke, lineWidth: 1)
                 )
                 .foregroundStyle(isOn ? tint : Theme.text.opacity(0.85))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(scale: 0.96))
+    }
+}
+
+// MARK: - v2.3.2 Press feedback for custom plain buttons
+
+/// 代替 `.buttonStyle(.plain)`：保留自定义外观，按压时轻微缩小 + 变淡，给手指即时反馈。
+struct PressButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

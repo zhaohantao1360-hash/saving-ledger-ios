@@ -174,13 +174,14 @@ struct SettingsView: View {
                 } label: {
                     Label(themeMode.label, systemImage: themeMode.icon)
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
                         .background(Theme.controlFill, in: Capsule())
                         .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
                         .foregroundStyle(Theme.mint)
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle(scale: 0.96))
                 .accessibilityLabel("切换外观，当前" + themeMode.label)
                 .accessibilityHint("点按循环切换跟随系统、白天、夜间")
             }
@@ -652,7 +653,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.text)
             kvRow("版本", "存钱小账本 " + store.appVersionText)
             kvRow("设备", "iPhone + iPad 通用 · iOS 16.0+")
-            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.3.1 新增：跟随系统 / 白天 / 夜间外观模式；暂停到期自动恢复；免打扰截止日口径统一；圆环读屏标签补全当前数值。之前 v2.2 已支持日常支出记账、语音记账与本地自然语言解析、每周每月花钱统计、可花可省分析和每月支出预算。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
+            Text("这是未签名的侧载包（SavingLedger.ipa），需要用自己的签名工具（轻松签、AltStore、SideStore 等）签名后安装到 iPhone / iPad。首次打开如提示「未受信任的开发者」，到 设置 → 通用 → VPN 与设备管理 里信任证书即可。\n\nv2.3.2 新增：桌面小组件（小号进度环 + 中号本月花出 / 全部已存 / 连签天数，可一键记存钱或记花钱）、锁屏进度环小组件；总览「全部目标加起来 / 本月花出」双卡片、存入|取出|花钱与统计页存钱|花钱切换栏改成整块可点的 44pt 热区，金额框点任意位置都能弹出数字键盘。用付费证书签名时，请同时勾选/保留主 App 与小组件的 App Group：group.com.zhaohantao.savingledger，否则小组件会提示「打开 App 同步数据」。\n\nv2.3.1：跟随系统 / 白天 / 夜间外观模式；暂停到期自动恢复；免打扰截止日口径统一；圆环读屏标签补全当前数值。之前 v2.2 已支持日常支出记账、语音记账与本地自然语言解析、每周每月花钱统计、可花可省分析和每月支出预算。\n\n数据只存在这台设备本地（UserDefaults），不会自动同步到 iCloud；换设备或删除 App 前请先导出 JSON 备份。旧版 v1 的数据首次打开会自动搬进 v2，v1 原数据会保留，不会丢失。")
                 .font(.caption)
                 .foregroundStyle(Theme.subtext)
                 .fixedSize(horizontal: false, vertical: true)

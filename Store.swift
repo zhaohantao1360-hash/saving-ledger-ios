@@ -105,6 +105,8 @@ final class Store: ObservableObject {
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Store.v2Key)
         }
+        // v2.3.2：每次账本状态变化顺手写一份小组件快照并通知 WidgetKit 刷新
+        syncWidgetSnapshot()
     }
 
     // MARK: - Goal lookups
@@ -1163,8 +1165,8 @@ final class Store: ObservableObject {
     }
 
     var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3.1"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "6"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3.2"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "7"
         return "v\(short) (\(build))"
     }
 }

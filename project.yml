@@ -26,7 +26,12 @@ targets:
       - path: Expense.swift
       - path: ExpenseView.swift
       - path: Rhythm.swift
+      - path: WidgetSync.swift
+      - path: Shared/WidgetSnapshot.swift
       - path: Assets.xcassets
+    dependencies:
+      - target: SavingLedgerWidget
+        embed: true
     info:
       path: Info.plist
       properties:
@@ -34,6 +39,10 @@ targets:
         CFBundleDisplayName: "存钱"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zhaohantao.savingledger
+            CFBundleURLSchemes:
+              - savingledger
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -52,13 +61,45 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhaohantao.savingledger
         PRODUCT_NAME: SavingLedger
         INFOPLIST_FILE: Info.plist
-        MARKETING_VERSION: "2.3.1"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "2.3.2"
+        CURRENT_PROJECT_VERSION: "7"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_ALLOWED: NO
         DEVELOPMENT_TEAM: ""
+        CODE_SIGN_ENTITLEMENTS: SavingLedger.entitlements
+  SavingLedgerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SavingLedgerWidget/SavingLedgerWidget.swift
+      - path: Shared/WidgetSnapshot.swift
+    info:
+      path: SavingLedgerWidget/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: "存钱小组件"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zhaohantao.savingledger.widget
+        PRODUCT_NAME: SavingLedgerWidget
+        INFOPLIST_FILE: SavingLedgerWidget/Info.plist
+        MARKETING_VERSION: "2.3.2"
+        CURRENT_PROJECT_VERSION: "7"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: NO
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_ENTITLEMENTS: SavingLedgerWidget/SavingLedgerWidget.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        GENERATE_INFOPLIST_FILE: NO
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 schemes:
   SavingLedger:
     build:

@@ -1,6 +1,25 @@
-# 存钱小账本（iOS / iPadOS v2.3.1）
+# 存钱小账本（iOS / iPadOS v2.3.2）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.3.2 新增
+
+- **桌面小组件（WidgetKit）**：新增扩展目标 `SavingLedgerWidget`（Bundle ID `com.zhaohantao.savingledger.widget`，中文名「存钱小组件」）。
+  - **小号（systemSmall）**：当前目标进度圆环 + 百分比 + 已存金额 + 目标名 / emoji + 状态文字（节奏刚好 / 轻松休息中），主题色点缀，点整块打开 App。
+  - **中号（systemMedium）**：左侧当前目标进度环与名称，右侧「本月花出」（有预算时带进度条）、「全部已存」与「🔥 连续存钱天数」，底部两个胶囊按钮「＋ 记存钱」「－ 记花钱」（iOS 17+ 用 `Link` 直达，iOS 16 整块打开 App）。
+  - **锁屏小组件（iOS 16+）**：`accessoryCircular` 进度环与 `accessoryRectangular` 目标名 + 已存 / 目标 + 状态。
+  - 适配 iOS 16 / 17+：`.containerBackground(for: .widget)` 用 `#available(iOS 17.0, *)` 条件包裹，iOS 16 退回 `.background` 并自加 14pt 内边距；支持浅色 / 深色，并跟随 App 内「跟随系统 / 白天 / 夜间」设置。
+- **共享数据快照（App Group `group.com.zhaohantao.savingledger`）**：主 App 在每次 `store.state` 变化（`persist()`：存钱 / 取出 / 花钱、切目标、改目标、导入、清空）、进入前台与切换外观时，把当前目标名 / emoji / 主题色 / 已存 / 目标 / 百分比 / 状态文字、全部已存、本月花出、本月预算、连续存钱天数、外观模式、更新时间戳写成 `widget-snapshot.json`（同时写进 App Group 容器文件与 `UserDefaults(suiteName:)`），并调用 `WidgetCenter.shared.reloadAllTimelines()`。
+- **健壮兜底**：容器或 `UserDefaults(suiteName:)` 为 `nil` 时 `WidgetSharedStore.save/load` 安静失败，主 App 不崩溃；小组件读不到快照时显示占位进度环 + 「打开 App 同步数据」（中号还会提示检查 App Group）。若 App Group 没开，重签时个把「打开 App 同步数据」或小组件不刷新属于预期现象。
+- **深链直达**：主 App `Info.plist` 注册 URL Scheme `savingledger`，`ContentView.onOpenURL` 接住：`savingledger://home`、`savingledger://add?mode=save`（也支持 `out` / `expense`）、`savingledger://stats?section=save|expense`；`add` 会切回总览、切到对应记账模式并自动聚焦金额框。
+- **点击热区修复（双端）**：总览「全部目标加起来」与「本月花出」两张卡片整块改为 `Button` + `contentShape(RoundedRectangle)`（点卡片任意位置进对应统计页）；「存入 | 取出 | 花钱」三段切换、统计页「💰 存钱 | 💸 花钱」子标签、「按周 / 按月」、语音 / 快捷金额 / 分类胶囊、必要度三档、提交按钮、金额输入框与备注框全部补上 `.contentShape(Rectangle())` 与 `frame(minHeight: 44)`（提交 52pt），并换成带轻按压反馈的 `PressButtonStyle`；金额框整行可点即聚焦数字键盘。
+
+### 付费证书 / 轻松签签名提示（App Group）
+
+- 两个 target 都带了 `.entitlements`：`SavingLedger.entitlements` 与 `SavingLedgerWidget/SavingLedgerWidget.entitlements`，均声明 `com.apple.security.application-groups = [group.com.zhaohantao.savingledger]`。
+- 用轻松签 / 付费个人或企业证书签名时，请保留或重新勾选 **App Group**，并确认主 App 与小组件两个 App ID（`com.zhaohantao.savingledger` 与 `com.zhaohantao.savingledger.widget`）使用同一个 App Group `group.com.zhaohantao.savingledger`；小组件扩展必须存在，否则主 App 里的小组件不会出现在桌面选择列表。
+- 免费 Apple ID 自签（AltStore / SideStore）：多一个扩展占 1 个 App ID，且可能拿不到 App Group；能装上时小组件会显示「打开 App 同步数据」，但不影响主 App 功能。
+- GitHub Actions 的 `CODE_SIGNING_ALLOWED=NO` 不签名也不会执行授权文件处理，`CODE_SIGN_ENTITLEMENTS` 只是写进工程。
 
 ## v2.3.1 新增
 
@@ -60,7 +79,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.1`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.3.2`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -71,4 +90,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`，显示名「存钱」，版本 2.3.1 (6)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.3.2 (7)。
