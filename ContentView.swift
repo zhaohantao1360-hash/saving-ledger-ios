@@ -158,7 +158,7 @@ struct CompactRootView: View {
                 .tag(AppTab.settings)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            FloatingTabBar(selection: $tab)
+            FloatingTabBar(tab: $tab)
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
                 .padding(.bottom, 6)

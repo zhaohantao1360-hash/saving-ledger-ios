@@ -116,8 +116,8 @@ struct HomeView: View {
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                     RadialGradient(colors: [Color.white.opacity(0.30), .clear],
                                    center: .topTrailing, startRadius: 4, endRadius: 150)
-                },
-                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -180,8 +180,8 @@ struct HomeView: View {
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                     RadialGradient(colors: [Theme.coral.opacity(0.16), .clear],
                                    center: .topTrailing, startRadius: 4, endRadius: 140)
-                },
-                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
