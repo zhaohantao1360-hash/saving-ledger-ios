@@ -397,7 +397,7 @@ struct GoalCardView: View {
         guard !goal.deadline.isEmpty else { return "还没设目标日期" }
         let ds = goal.deadline.replacingOccurrences(of: "-", with: "/")
         guard let left = leftDays else { return "目标 " + ds }
-        if left > 0 { return "\(ds) · \(left) 天" }
+        if left > 0 { return "\(ds) · 还剩 \(left) 天" }
         if left == 0 { return "\(ds) · 今天" }
         return "\(ds) · 已过期 \(abs(left)) 天"
     }
@@ -414,14 +414,15 @@ struct GoalCardView: View {
     var body: some View {
         let eta = store.etaText(for: goal)
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
+            goalHeaderRow
+            HStack(alignment: .center, spacing: 14) {
                 VStack(spacing: 4) {
                     GoalRingView(goal: goal, saved: saved, etaText: eta, mode: $ringMode)
                     Text("点圆环切换")
                         .font(.system(size: 9.5))
                         .foregroundStyle(Theme.subtext.opacity(0.8))
                 }
-                goalMetaColumn
+                goalStatusColumn
             }
             remainRow
             metricStrip(eta)
@@ -446,47 +447,56 @@ struct GoalCardView: View {
         }
     }
 
-    private var goalMetaColumn: some View {
+    /// 顶部标题行：图标 + 名称/日期 占满整卡宽度，编辑改为紧凑图标按钮，避免与圆环挤在同一行被截断。
+    private var goalHeaderRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(goal.emoji)
+                .font(.system(size: 19))
+                .frame(width: 38, height: 38)
+                .background(
+                    LinearGradient(colors: [accent.tint(0.30), accent.tint(0.10)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(accent.tint(0.42), lineWidth: 1)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(goal.name)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(deadlineText)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.subtext)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 4)
+            Button {
+                showEditor = true
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 36, height: 36)
+                    .ledgerGlassChip(shape: .capsule)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(GlassChipButtonStyle(scale: 0.96))
+            .accessibilityLabel("编辑目标")
+        }
+    }
+
+    /// 圆环右侧：节奏状态与节奏金额。
+    private var goalStatusColumn: some View {
         let status = store.rhythmStatus(for: goal)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(goal.emoji)
-                    .font(.system(size: 19))
-                    .frame(width: 36, height: 36)
-                    .background(
-                        LinearGradient(colors: [accent.tint(0.30), accent.tint(0.10)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(accent.tint(0.42), lineWidth: 1)
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(goal.name)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                    Text(deadlineText)
-                        .font(.caption)
-                        .foregroundStyle(Theme.subtext)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                Spacer(minLength: 2)
-                Button {
-                    showEditor = true
-                } label: {
-                    Text("编辑")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 36)
-                        .foregroundStyle(Theme.text)
-                        .ledgerGlassChip(shape: .capsule)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(GlassChipButtonStyle(scale: 0.96))
-            }
             RhythmPillView(text: status.text, kind: status.kind, accent: accent)
             if let ra = goal.rhythmAmount, ra > 0 {
                 Text(GoalMeta.rhythmLabel(goal.rhythm) + "节奏 · " + Money.s(ra))
@@ -494,6 +504,7 @@ struct GoalCardView: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.subtext)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -516,7 +527,7 @@ struct GoalCardView: View {
                 }
             }
         } else {
-            Text("点右上角「编辑」设一个目标金额")
+            Text("点右上角 ✎ 设一个目标金额")
                 .font(.footnote)
                 .foregroundStyle(Theme.subtext)
         }
