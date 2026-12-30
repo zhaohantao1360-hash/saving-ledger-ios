@@ -8,7 +8,6 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var showNewGoal = false
     // v2.4.9：顶部安全区柔边遮罩状态（滚过顶部或键盘弹出时激活）
-    @State private var scrollBaseline: CGFloat?
     @State private var scrolledPastTop = false
     @State private var keyboardUp = false
 
@@ -17,7 +16,6 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                scrollOffsetSentinel
                 homeTitle
                 if !store.duePlans.isEmpty {
                     DuePlansCard()
@@ -69,20 +67,14 @@ struct HomeView: View {
             .padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
-        .coordinateSpace(name: "homeScroll")
         // v2.4.3：顶部滚动边缘改柔和渐隐——iOS 26+ 系统原生 .soft scrollEdgeEffect，
         // 低版本平滑透明渐变；不再画硬边白条，静止时与渐变背景浑然一体
         .homeTopScrollEdgeEffect()
-        // v2.4.9：键盘弹出 / 滚动离开顶部时，激活与画布同色的安全区柔边遮罩，
-        // 内容不再撞进状态栏时间与灵动岛；静止在顶部时完全透明无缝
+        // v2.4.9：iOS 18+ 由 onScrollGeometryChange 直接判断是否滚过顶部（含键盘顶起）；
+        // 键盘通知再兜一层；渎入与画布同色的安全区柔边遮罩，内容不再撞状态栏与灵动岛
+        .homeScrollPastTop($scrolledPastTop)
         .overlay(alignment: .top) {
             HomeTopScrim(active: scrolledPastTop || keyboardUp)
-        }
-        .onPreferenceChange(HomeScrollOffsetKey.self) { y in
-            // 回到主线程再更新 UI 状态（onPreferenceChange 闭包在新 SDK 上是 @Sendable）
-            DispatchQueue.main.async {
-                handleScrollOffset(y)
-            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true
@@ -95,32 +87,6 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showNewGoal) {
             GoalEditorView(goal: nil)
-        }
-    }
-
-    // MARK: v2.4.9 滚动 / 键盘顶部遮罩
-
-    private var scrollOffsetSentinel: some View {
-        GeometryReader { geo in
-            Color.clear
-                .preference(key: HomeScrollOffsetKey.self, value: geo.frame(in: .named("homeScroll")).minY)
-        }
-        .frame(height: 0)
-        .accessibilityHidden(true)
-    }
-
-    private func handleScrollOffset(_ y: CGFloat) {
-        // 首次布局记录内容静止在顶部的基准偏移（含顶部安全区 + 内边距），
-        // 之后偏移小于基准即说明内容已向上滚动（键盘把 ScrollView 顶起也算），激活遮罩。
-        guard y.isFinite else { return }
-        if scrollBaseline == nil {
-            scrollBaseline = y
-            return
-        }
-        guard let base = scrollBaseline else { return }
-        let past = y < base - 2
-        if past != scrolledPastTop {
-            scrolledPastTop = past
         }
     }
 

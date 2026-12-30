@@ -82,11 +82,31 @@ struct HomeTopScrim: View {
     }
 }
 
-/// 读取 HomeView 滚动内容顶部相对 ScrollView 的偏移，用于判断是否已离开顶部。
-struct HomeScrollOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat { 0 }
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
+/// v2.4.9：iOS 18+（含 iOS 26）用系统 `onScrollGeometryChange` 直接感知「内容已滚过顶部」
+/// （向上滚动或键盘把 ScrollView 顶起都算），回调直接给稳定布尔值，
+/// 不用自建 PreferenceKey 偏移反馈，零重绘循环。iOS 16–17 回退到常显的 `TopSafeAreaMask`。
+private struct HomeScrollPastTopModifier: ViewModifier {
+    @Binding var past: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top > 6
+            } action: { _, isPast in
+                if past != isPast {
+                    past = isPast
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// 内容是否已滚过顶部（iOS 18+ 有效；低版本恒为 false，由上层的常显渐隐遮罩负责）。
+    func homeScrollPastTop(_ past: Binding<Bool>) -> some View {
+        modifier(HomeScrollPastTopModifier(past: past))
     }
 }
 
