@@ -97,33 +97,33 @@ struct WidgetPalette {
         let bgTopPair: (light: UInt32, dark: UInt32)
         let bgMidPair: (light: UInt32, dark: UInt32)
         let bgBottomPair: (light: UInt32, dark: UInt32)
-        // v2.4.4：夜间背景统一收敛到与 App 卡面（#131B29）一致的蓝黑底，避免各主题底部发黑发灰
+        // v2.4.9：夜间背景收敛到与 App 新卡面 #101B18 一致的深曜石松绿；白天主题色跟进奶油鼠尾草 × 深松绿 × 暖橘
         switch key {
         case "sky":
-            pair = (0x1D4ED8, 0x60A5FA); hiPair = (0x1E40AF, 0x93C5FD)
-            bgTopPair = (0xE6F3FF, 0x16293F); bgMidPair = (0xF2F9FF, 0x152238); bgBottomPair = (0xFFFFFF, 0x131B29)
+            pair = (0x2F5D8C, 0x7FB0DE); hiPair = (0x24486B, 0xA8CBEB)
+            bgTopPair = (0xEDF2F7, 0x15221F); bgMidPair = (0xF5F8FA, 0x121E1A); bgBottomPair = (0xFFFFFF, 0x101B18)
         case "amber":
-            pair = (0xA84B08, 0xFBBF24); hiPair = (0x92400E, 0xFDE68A)
-            bgTopPair = (0xFFF4D8, 0x3A2C14); bgMidPair = (0xFFF9EC, 0x221E24); bgBottomPair = (0xFFFFFF, 0x131B29)
+            pair = (0x9A6516, 0xE8B364); hiPair = (0x6F4810, 0xF3D391)
+            bgTopPair = (0xFBF4E8, 0x231C14); bgMidPair = (0xFDF8F0, 0x171B17); bgBottomPair = (0xFFFFFF, 0x101B18)
         case "violet":
-            pair = (0x6D28D9, 0xA78BFA); hiPair = (0x5B21B6, 0xC4B5FD)
-            bgTopPair = (0xF3ECFF, 0x2B2145); bgMidPair = (0xFBF8FF, 0x1D1D37); bgBottomPair = (0xFFFFFF, 0x131B29)
+            pair = (0x5B4B8A, 0xA99BD4); hiPair = (0x3E3363, 0xC9BFE8)
+            bgTopPair = (0xF4F1F8, 0x1B1B26); bgMidPair = (0xF8F6FB, 0x151A1D); bgBottomPair = (0xFFFFFF, 0x101B18)
         case "coral":
-            pair = (0xA8380B, 0xFB923C); hiPair = (0x9A3412, 0xFDBA74)
-            bgTopPair = (0xFFE7CF, 0x38231B); bgMidPair = (0xFFF3E8, 0x24191D); bgBottomPair = (0xFFFBF5, 0x131B29)
+            pair = (0xC2571C, 0xEE8A52); hiPair = (0x8F3D12, 0xF4B182)
+            bgTopPair = (0xFBF0E6, 0x241B16); bgMidPair = (0xFDF7F1, 0x1B1614); bgBottomPair = (0xFFFBF6, 0x101B18)
         default:
-            pair = (0x036B4C, 0x34D399); hiPair = (0x065F46, 0x6EE7B7)
-            bgTopPair = (0xE3F7EE, 0x0F302C); bgMidPair = (0xF1FBF7, 0x0D2529); bgBottomPair = (0xFFFFFF, 0x131B29)
+            pair = (0x0E7C5A, 0x34D399); hiPair = (0x0F3D31, 0x6EE7B7)
+            bgTopPair = (0xEAF4EE, 0x0F302C); bgMidPair = (0xF4F9F5, 0x0D1F1B); bgBottomPair = (0xFFFFFF, 0x101B18)
         }
         return WidgetPalette(
             accent: widgetDyn(pair.light, pair.dark),
             accentHi: widgetDyn(hiPair.light, hiPair.dark),
-            text: widgetDyn(0x0F172A, 0xF8FAFC),
-            subtext: widgetDyn(0x475569, 0x9FB0C7),
-            coral: widgetDyn(0xA8380B, 0xFB923C),
-            gold: widgetDyn(0xA84B08, 0xFBBF24),
-            track: widgetDyn(0x0F172A, 0xFFFFFF, alpha: 0.09),
-            stroke: widgetDyn(0x0F172A, 0xFFFFFF, alpha: 0.08),
+            text: widgetDyn(0x0F2A22, 0xF2F7F4),
+            subtext: widgetDyn(0x5A6B63, 0x9AAFA6),
+            coral: widgetDyn(0xC2571C, 0xEE8A52),
+            gold: widgetDyn(0x9A6516, 0xE8B364),
+            track: widgetDyn(0x0F3D31, 0xFFFFFF, alpha: 0.09),
+            stroke: widgetDyn(0x0F3D31, 0xFFFFFF, alpha: 0.08),
             bgTop: widgetDyn(bgTopPair.light, bgTopPair.dark),
             bgMid: widgetDyn(bgMidPair.light, bgMidPair.dark),
             bgBottom: widgetDyn(bgBottomPair.light, bgBottomPair.dark)

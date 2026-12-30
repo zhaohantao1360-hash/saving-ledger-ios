@@ -449,8 +449,8 @@ struct ExpenseStatsView: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(on ? Theme.coral : Theme.subtext)
-                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule)
+                .foregroundStyle(on ? Theme.onPine : Theme.subtext)
+                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule, selectedFill: Theme.coralFill)
                 .contentShape(Capsule())
         }
         .buttonStyle(GlassChipButtonStyle(scale: 0.96))
@@ -462,8 +462,8 @@ struct ExpenseStatsView: View {
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .foregroundStyle(on ? Theme.coral : Theme.subtext)
-                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule)
+                .foregroundStyle(on ? Theme.onPine : Theme.subtext)
+                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule, selectedFill: Theme.coralFill)
                 .contentShape(Capsule())
         }
         .buttonStyle(GlassChipButtonStyle(scale: 0.96))
@@ -774,7 +774,7 @@ struct ExpenseStatsView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 11)
                                     .foregroundStyle(Theme.sky)
-                                    .ledgerGlassChip(tint: Theme.sky, isSelected: true, shape: .capsule)
+                                    .ledgerGlassChip(tint: Theme.sky, shape: .capsule, alwaysTint: true)
                             }
                             .buttonStyle(GlassChipButtonStyle(scale: 0.97))
                         }
@@ -1040,8 +1040,8 @@ struct ExpenseStatsView: View {
                 .font(.caption.weight(on ? .semibold : .regular))
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .foregroundStyle(on ? Theme.coral : Theme.subtext)
-                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule)
+                .foregroundStyle(on ? Theme.onPine : Theme.subtext)
+                .ledgerGlassChip(tint: Theme.coral, isSelected: on, shape: .capsule, selectedFill: Theme.coralFill)
                 .contentShape(Capsule())
         }
         .buttonStyle(GlassChipButtonStyle(scale: 0.96))
@@ -1064,7 +1064,7 @@ struct ExpenseStatsView: View {
                 .font(.system(size: 15, weight: .bold))
                 .frame(width: 34, height: 34)
                 .background(
-                    LinearGradient(colors: [Color(lightHex: 0xFFE4CE, darkHex: 0x4A2A1A), Color(lightHex: 0xFFD9DC, darkHex: 0x3A2030)],
+                    LinearGradient(colors: [Color(lightHex: 0xFBF0E2, darkHex: 0x3A2619), Color(lightHex: 0xF6E7DD, darkHex: 0x2E1F1B)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )

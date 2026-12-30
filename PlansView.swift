@@ -103,7 +103,7 @@ struct QuickToolsRow: View {
                            badge: store.duePlans.isEmpty ? nil : "\(store.duePlans.count) 待确认",
                            badgeTint: Theme.gold,
                            bg: [Theme.amberCardTop, Theme.amberCardBottom],
-                           iconBg: [Color(hex: 0xFDE68A), Color(hex: 0xF59E0B)]) {
+                           iconBg: [Color(hex: 0xF8E2C4), Color(hex: 0xE9A65C)]) {
                     router.challengeSection = .plans
                     router.tab = .challenge
                 }
@@ -113,7 +113,7 @@ struct QuickToolsRow: View {
                            badge: store.activeCooldownItems.isEmpty ? nil : "\(store.activeCooldownItems.count) 件",
                            badgeTint: Theme.sky,
                            bg: [Theme.iceCardTop, Theme.iceCardBottom],
-                           iconBg: [Color(hex: 0xBFDBFE), Color(hex: 0x38BDF8)]) {
+                           iconBg: [Color(hex: 0xDCE8F4), Color(hex: 0x7BA7CE)]) {
                     router.challengeSection = .cooldown
                     router.tab = .challenge
                 }

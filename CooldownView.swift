@@ -172,7 +172,7 @@ struct CooldownSectionView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .foregroundStyle(on ? Theme.mint : Theme.text.opacity(0.85))
+                .foregroundStyle(on ? Theme.onPine : Theme.text.opacity(0.85))
                 .ledgerGlassChip(tint: Theme.mint, isSelected: on, shape: .capsule)
                 .contentShape(Capsule())
         }

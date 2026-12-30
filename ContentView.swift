@@ -293,20 +293,10 @@ struct LegacyCompactRootView: View {
 struct FloatingTabBar: View {
     @Binding var tab: AppTab
 
-    private func tint(_ t: AppTab) -> Color {
-        switch t {
-        case .home: return Theme.mint
-        case .stats: return Theme.sky
-        case .challenge: return Theme.gold
-        case .settings: return Theme.violet
-        }
-    }
-
     var body: some View {
         HStack(spacing: 2) {
             ForEach(AppTab.allCases) { t in
                 let on = tab == t
-                let c = tint(t)
                 Button {
                     guard tab != t else { return }
                     Haptics.selection()
@@ -319,19 +309,11 @@ struct FloatingTabBar: View {
                             .font(.system(size: 10.5, weight: on ? .bold : .medium))
                     }
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .foregroundStyle(on ? c : Theme.subtext)
+                    // v2.4.9：选中底栏项 = 实心深松绿胶囊 + 白色图标文字
+                    .foregroundStyle(on ? Theme.onPine : Theme.subtext)
                     .background(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: on ? [c.opacity(0.26), c.opacity(0.12)] : [Color.clear, Color.clear],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing
-                                )
-                            )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(c.opacity(on ? 0.35 : 0), lineWidth: 1)
+                            .fill(on ? Theme.pine : Color.clear)
                     )
                     .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
@@ -420,6 +402,7 @@ struct SidebarView: View {
                     .foregroundStyle(Theme.mint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .rollingNumber(store.totalActiveSaved)
                 HStack(spacing: 6) {
                     Text("本月 " + Money.signed(store.monthNetNow))
                         .font(.caption.weight(.semibold))
@@ -449,12 +432,9 @@ struct SidebarView: View {
                         }
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .background(tab == t ? Theme.mint.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(tab == t ? Theme.mint.opacity(0.45) : Color.clear, lineWidth: 1)
-                        )
-                        .foregroundStyle(tab == t ? Theme.mint : Theme.text.opacity(0.85))
+                        // v2.4.9：选中项 = 实心深松绿胶囊 + 白字
+                        .background(tab == t ? Theme.pine : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .foregroundStyle(tab == t ? Theme.onPine : Theme.text.opacity(0.85))
                         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(PressButtonStyle(scale: 0.97))

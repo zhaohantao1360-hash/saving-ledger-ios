@@ -156,8 +156,8 @@ struct StatsView: View {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(on ? tint : Theme.subtext)
-                .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule)
+                .foregroundStyle(on ? Theme.onPine : Theme.subtext)
+                .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule, selectedFill: key == "expense" ? Theme.coralFill : Theme.pine)
                 .contentShape(Capsule())
         }
         .buttonStyle(GlassChipButtonStyle(scale: 0.97))

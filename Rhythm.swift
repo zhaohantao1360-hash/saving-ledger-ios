@@ -15,21 +15,21 @@ struct AccentDef {
 
     private var pair: (light: UInt32, dark: UInt32) {
         switch key {
-        case "mint": return (0x036B4C, 0x34D399)
-        case "sky": return (0x1D4ED8, 0x60A5FA)
-        case "amber": return (0xA84B08, 0xFBBF24)
-        case "violet": return (0x6D28D9, 0xA78BFA)
-        default: return (0xA8380B, 0xFB923C)
+        case "mint": return (0x0E7C5A, 0x34D399)
+        case "sky": return (0x2F5D8C, 0x7FB0DE)
+        case "amber": return (0x9A6516, 0xE8B364)
+        case "violet": return (0x5B4B8A, 0xA99BD4)
+        default: return (0xC2571C, 0xEE8A52)
         }
     }
 
     private var hiPair: (light: UInt32, dark: UInt32) {
         switch key {
-        case "mint": return (0x064E3B, 0x6EE7B7)
-        case "sky": return (0x1E40AF, 0x93C5FD)
-        case "amber": return (0x92400E, 0xFDE68A)
-        case "violet": return (0x5B21B6, 0xC4B5FD)
-        default: return (0x9A3412, 0xFDBA74)
+        case "mint": return (0x0F3D31, 0x6EE7B7)
+        case "sky": return (0x24486B, 0xA8CBEB)
+        case "amber": return (0x6F4810, 0xF3D391)
+        case "violet": return (0x3E3363, 0xC9BFE8)
+        default: return (0x8F3D12, 0xF4B182)
         }
     }
 
@@ -47,11 +47,11 @@ enum GoalMeta {
     static let rhythmLabels: [String: String] = ["weekly": "按周", "payday": "发薪日", "flexible": "随缘灵活"]
 
     static let accents: [AccentDef] = [
-        AccentDef(key: "mint", name: "薄荷", r: 52, g: 211, b: 153, hiR: 110, hiG: 231, hiB: 183),
-        AccentDef(key: "sky", name: "天蓝", r: 96, g: 165, b: 250, hiR: 147, hiG: 197, hiB: 253),
-        AccentDef(key: "amber", name: "琥珀", r: 251, g: 191, b: 36, hiR: 253, hiG: 230, hiB: 138),
-        AccentDef(key: "violet", name: "紫罗兰", r: 167, g: 139, b: 250, hiR: 196, hiG: 181, hiB: 253),
-        AccentDef(key: "coral", name: "珊瑚", r: 251, g: 146, b: 60, hiR: 253, hiG: 186, hiB: 116)
+        AccentDef(key: "mint", name: "松绿", r: 14, g: 124, b: 90, hiR: 15, hiG: 61, hiB: 49),
+        AccentDef(key: "sky", name: "雾蓝", r: 47, g: 93, b: 140, hiR: 36, hiG: 72, hiB: 107),
+        AccentDef(key: "amber", name: "琥珀", r: 154, g: 101, b: 22, hiR: 111, hiG: 72, hiB: 16),
+        AccentDef(key: "violet", name: "紫罗兰", r: 91, g: 75, b: 138, hiR: 62, hiG: 51, hiB: 99),
+        AccentDef(key: "coral", name: "暖橘", r: 194, g: 87, b: 28, hiR: 143, hiG: 61, hiB: 18)
     ]
 
     static func normalizeRhythm(_ s: String?) -> String {
@@ -569,13 +569,20 @@ struct GoalRingView: View {
     @Binding var mode: RingViewMode
     @State private var pulse = false
 
+    // v2.4.9 表盘刻度圆环：外圈 60 根刻度（每 5 根加长主刻度）+ 中间圆环进度弧 + 发光圆角端点 + 居中大号百分比
+    private static let size: CGFloat = 138
+    private static let ringInset: CGFloat = 16
+    private static let ringWidth: CGFloat = 9
+    private static let tickCount = 60
+
     private var accent: AccentDef { GoalMeta.accent(goal.accent) }
     private var pct: Double { goal.target > 0 ? max(0, min(1, saved / goal.target)) : 0 }
+    private var pctInt: Int { Int((pct * 100).rounded()) }
 
     var body: some View {
         Button {
             Haptics.selection()
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
                 if mode == .saved { mode = .left }
                 else if mode == .left { mode = .eta }
                 else { mode = .saved }
@@ -585,9 +592,9 @@ struct GoalRingView: View {
                 ringBackdrop
                 centerText
             }
-            .frame(width: 138, height: 138)
-            .scaleEffect(pulse ? 1.035 : 1.0)
-            .animation(.spring(response: 0.4, dampingFraction: 0.55), value: pulse)
+            .frame(width: Self.size, height: Self.size)
+            .scaleEffect(pulse ? 1.03 : 1.0)
+            .animation(.spring(response: 0.4, dampingFraction: 0.6), value: pulse)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("点击切换圆环显示：已存、还差、预计达成。当前：" + accessibilityCurrentText)
@@ -595,7 +602,7 @@ struct GoalRingView: View {
         .onChange(of: saved) { _ in
             pulse = true
             Haptics.impact(.light)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { pulse = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { pulse = false }
         }
     }
 
@@ -604,7 +611,7 @@ struct GoalRingView: View {
         case .saved:
             var text = "已存 " + Money.s(saved)
             if goal.target > 0 {
-                text += "，目标 " + Money.s(goal.target) + "，完成 \(Int((pct * 100).rounded()))%"
+                text += "，目标 " + Money.s(goal.target) + "，完成 \(pctInt)%"
             }
             return text
         case .left:
@@ -615,58 +622,68 @@ struct GoalRingView: View {
     }
 
     private var ringBackdrop: some View {
-        GeometryReader { geo in
-            let size = min(geo.size.width, geo.size.height)
-            let r = size / 2 - 8
-            let cx = size / 2
-            let cy = size / 2
-            ZStack {
-                // v2.4.1：圆环本体按 r = size/2 - 8 内缩 8pt，与外圈刻度点、光晕共用同一半径；
-                // 之前 Circle 直接铺满 138pt，外半圈描边和起点圆帽都被 frame 边界裁掉
-                Circle()
-                    .stroke(Theme.ringTrack, lineWidth: 11)
-                    .padding(8)
-                Circle()
-                    .trim(from: 0, to: CGFloat(max(pct, 0.0001)))
-                    .stroke(
-                        AngularGradient(
-                            gradient: Gradient(colors: [accent.hi, accent.color, accent.color]),
-                            center: .center,
-                            startAngle: .degrees(-90),
-                            endAngle: .degrees(270)
-                        ),
-                        style: StrokeStyle(lineWidth: 11, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .padding(8)
-                    // v2.3.5：去掉进度弧的离屏阴影；发光端点的光晕由 haloDot 承担
-                ForEach([25, 50, 75, 100], id: \.self) { m in
-                    tickDot(m, r: r, cx: cx, cy: cy)
-                }
-                if pct > 0.004 {
-                    haloDot(r: r, cx: cx, cy: cy)
-                    glowDot(r: r, cx: cx, cy: cy)
-                }
+        let s = Self.size
+        let r = s / 2 - Self.ringInset
+        let c = s / 2
+        return ZStack {
+            dialTicks(size: s, center: c)
+            Circle()
+                .stroke(Theme.ringTrack, lineWidth: Self.ringWidth)
+                .padding(Self.ringInset)
+            Circle()
+                .trim(from: 0, to: CGFloat(max(pct, 0.0006)))
+                .stroke(
+                    AngularGradient(
+                        gradient: Gradient(colors: [accent.hi, accent.color, accent.color]),
+                        center: .center,
+                        startAngle: .degrees(-90),
+                        endAngle: .degrees(270)
+                    ),
+                    style: StrokeStyle(lineWidth: Self.ringWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .padding(Self.ringInset)
+            if pct > 0.004 {
+                haloDot(r: r, cx: c, cy: c)
+                glowDot(r: r, cx: c, cy: c)
             }
-            .frame(width: size, height: size)
-            // v2.4.1：画布四周各多留 8pt（138 → 154）再栅格化，给 0% 起点圆帽 / 光晕 / 端点留足余量，不再被裁切
-            .padding(8)
-            .drawingGroup(opaque: false)
-            .frame(width: size, height: size)
         }
-        .frame(width: 138, height: 138)
-        .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)
+        .frame(width: s, height: s)
+        .drawingGroup(opaque: false)
+        .animation(.ledgerRingSpring, value: pct)
     }
 
-    private func tickDot(_ m: Int, r: CGFloat, cx: CGFloat, cy: CGFloat) -> some View {
-        let angle = (Double(m) / 100.0 * 360.0 - 90.0) * Double.pi / 180.0
-        let x = cx + r * CGFloat(cos(angle))
-        let y = cy + r * CGFloat(sin(angle))
-        let done = pct * 100 >= Double(m) - 0.0000001
-        return Circle()
-            .fill(done ? accent.color : Theme.ringTick)
-            .frame(width: 4.6, height: 4.6)
-            .position(x: x, y: y)
+    /// 外圈表盘刻度：60 根细刻度（每 5 根一根加长主刻度），已走过部分随进度染成目标强调色。
+    private func dialTicks(size: CGFloat, center: CGFloat) -> some View {
+        let progress = pct
+        let outer = size / 2 - 3.0
+        return Canvas { context, _ in
+            for i in 0..<Self.tickCount {
+                let angle = (Double(i) * 360.0 / Double(Self.tickCount) - 90.0) * Double.pi / 180.0
+                let major = i % 5 == 0
+                let len: CGFloat = major ? 6.0 : 3.2
+                let inner = outer - len
+                let dx = CGFloat(cos(angle))
+                let dy = CGFloat(sin(angle))
+                var path = Path()
+                path.move(to: CGPoint(x: center + inner * dx, y: center + inner * dy))
+                path.addLine(to: CGPoint(x: center + outer * dx, y: center + outer * dy))
+                let frac = Double(i) / Double(Self.tickCount)
+                let color: Color
+                if progress > 0.004 && frac <= progress + 0.0001 {
+                    color = accent.color.opacity(major ? 0.95 : 0.72)
+                } else {
+                    color = Theme.ringTick.opacity(major ? 1.0 : 0.78)
+                }
+                context.stroke(
+                    path,
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: major ? 1.6 : 1.0, lineCap: .round)
+                )
+            }
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
     }
 
     private func haloDot(r: CGFloat, cx: CGFloat, cy: CGFloat) -> some View {
@@ -674,10 +691,10 @@ struct GoalRingView: View {
         let x = cx + r * CGFloat(cos(angle))
         let y = cy + r * CGFloat(sin(angle))
         return Circle()
-            .fill(accent.color.opacity(0.22))
+            .fill(accent.color.opacity(0.20))
             .frame(width: 24, height: 24)
             .position(x: x, y: y)
-            .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)
+            .animation(.ledgerRingSpring, value: pct)
     }
 
     private func glowDot(r: CGFloat, cx: CGFloat, cy: CGFloat) -> some View {
@@ -689,28 +706,40 @@ struct GoalRingView: View {
             .frame(width: 11, height: 11)
             .overlay(Circle().stroke(Color.white, lineWidth: 1.8))
             .position(x: x, y: y)
-            .animation(.spring(response: 0.75, dampingFraction: 0.78), value: pct)
+            .animation(.ledgerRingSpring, value: pct)
     }
 
     @ViewBuilder
     private var centerText: some View {
         VStack(spacing: 1) {
             if mode == .saved {
-                rollingText(Money.s(saved), size: 22, color: Theme.text)
-                Text("/ " + Money.s(goal.target))
-                    .font(.system(size: 10.5))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.subtext)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
                 if goal.target > 0 {
-                    Text("\(Int((pct * 100).rounded()))%")
-                        .font(.system(size: 11.5, weight: .bold))
+                    // v2.4.9：居中大号等宽粗体百分比 + 目标读数（表盘感）
+                    Text("\(pctInt)%")
+                        .font(.system(size: 27, weight: .heavy, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(accent.color)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 1)
-                        .background(accent.tint(0.12), in: Capsule())
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .rollingNumber(pct * 100)
+                    Text("已存 " + Money.s(saved))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.subtext)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.62)
+                        .rollingNumber(saved)
+                    Text("/ " + Money.s(goal.target))
+                        .font(.system(size: 9.5))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.subtext.opacity(0.88))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.62)
+                } else {
+                    rollingText(Money.s(saved), size: 22, color: Theme.text)
+                    Text("还没设目标")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.subtext)
                 }
             } else if mode == .left {
                 rollingText(Money.s(max(0, goal.target - saved)), size: 22, color: Theme.text)
@@ -738,8 +767,8 @@ struct GoalRingView: View {
                     .foregroundStyle(Theme.subtext)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(width: 138, height: 138, alignment: .center)
+        .padding(.horizontal, 20)
+        .frame(width: Self.size, height: Self.size, alignment: .center)
     }
 
     @ViewBuilder
@@ -752,7 +781,7 @@ struct GoalRingView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .contentTransition(.numericText())
-                .animation(.spring(response: 0.6, dampingFraction: 0.85), value: saved)
+                .animation(.ledgerSpring, value: saved)
         } else {
             Text(text)
                 .font(.system(size: size, weight: .heavy, design: .rounded))
@@ -760,7 +789,7 @@ struct GoalRingView: View {
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-                .animation(.easeOut(duration: 0.35), value: saved)
+                .animation(.easeOut(duration: 0.3), value: saved)
         }
     }
 }
@@ -1062,7 +1091,7 @@ struct WeeklyAdviceView: View {
                 .minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .foregroundStyle(primary ? Theme.mint : Theme.text)
+                .foregroundStyle(primary ? Theme.onPine : Theme.text)
                 .ledgerGlassChip(tint: Theme.mint, isSelected: primary, shape: .capsule)
                 .contentShape(Capsule())
         }

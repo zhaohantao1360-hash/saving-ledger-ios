@@ -49,6 +49,47 @@ extension View {
     }
 }
 
+// MARK: - v2.4.9 顶部安全区滚动 / 键盘遮罩（修「键盘弹出后内容撞状态栏与灵动岛」）
+
+/// v2.4.9：在 iOS 26 上，`scrollEdgeEffectStyle(.soft)` 只在普通滚动时生效；
+/// 点「记一笔」/小组件深链自动聚焦金额框、键盘把 ScrollView 顶上去时，系统软边缘不激活，
+/// 圆环与文字会直接盖在状态栏时间与灵动岛上（v2.4.7 / v2.4.8 模拟器截图 06-add-save.png 可见）。
+/// 这里补一层只在「已滚过顶部或键盘弹出」时淡入的奶油色（夜间深曜石松绿）安全区柔边遮罩：
+/// 静止在顶部时 opacity 0、完全无缝（不会像 v2.4.2 那样留下硬边白条），
+/// 激活后在状态栏区域不透明、向下 24pt 柔和衰减到透明，文字从下方淡出、不硬撞时间。
+struct HomeTopScrim: View {
+    var active: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let topInset = max(geo.safeAreaInsets.top, 0)
+            LinearGradient(
+                stops: [
+                    .init(color: Theme.bgTop.opacity(0.98), location: 0.0),
+                    .init(color: Theme.bgTop.opacity(0.96), location: 0.80),
+                    .init(color: Theme.bgTop.opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: topInset + 24)
+            .frame(maxWidth: .infinity)
+            .offset(y: -topInset)
+        }
+        .allowsHitTesting(false)
+        .opacity(active ? 1 : 0)
+        .animation(.easeOut(duration: 0.16), value: active)
+    }
+}
+
+/// 读取 HomeView 滚动内容顶部相对 ScrollView 的偏移，用于判断是否已离开顶部。
+struct HomeScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 // MARK: - App appearance mode (v2.3.1)
 
 enum AppThemeMode: String, CaseIterable, Identifiable {
@@ -97,105 +138,114 @@ enum Theme {
         })
     }
 
-    // Backgrounds & surfaces
-    static let bgTop = dyn(0xF5F7FC, 0x080D18)
-    static let bgBottom = dyn(0xEDF2FA, 0x0B1324)
-    static let surface = dyn(0xFFFFFF, 0x111827)
-    static let surface2 = dyn(0xEEF3FA, 0x131C2E)
-    static let cardFill = dyn(0xFFFFFF, 0x131C2E)
-    static let cardFill2 = dyn(0xFFFFFF, 0x111827)
-    // v2.3.5：去掉滚动列表里所有离屏阴影后，靠更清晰的高光/描边层次衬出立体感
-    static let cardStroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.15)
-    static let cardHighlight = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.0, darkAlpha: 0.24)
-    static let stroke = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.09)
-    static let barTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.09)
-    static let ringTrack = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
-    static let ringTick = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.20, darkAlpha: 0.24)
-    static let chartGrid = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.10)
-    // v2.3.4：柔影更克制（减少 GPU 离屏合成面积），层次主要靠渐变与细描边
-    static let shadowColor = dyn(0x0F172A, 0x000000, lightAlpha: 0.10, darkAlpha: 0.30)
-    // v2.3.4：悬浮底栏改用高不透明度渐变底（替代实时 .ultraThinMaterial）
-    static let tabBarTop = dyn(0xFBFDFF, 0x1A2640)
-    static let tabBarBottom = dyn(0xF1F6FD, 0x101A2C)
+    // v2.4.9 视觉升级：奶油鼠尾草 × 深松绿 × 暖橘
+    // 白天：奶油鼠尾草画布 #F6F7F4 + 纯白圆角卡片 + 深松绿 #0F3D31/#0E7C5A 主色 + 暖橘 #EE7B3C 点缀；
+    // 夜间：保留深曜石松绿 #08100E 画布 + #101B18 卡片 + 翡翠松绿主色 + 柔和暖铜琥珀花钱色（不刺眼）。
 
-    // v2.3.3 视觉升级：渐变主卡 / 花钱卡 / 语义入口
-    // v2.4.4：夜间精修（仅调 dark 分支，白天维持原样）
-    // 左卡「全部目标加起来」夜间从亮薄荷改为深邃暗翡翠-松绿（#0F5A45 → #0B3632 → #0D232A），不刺眼
-    static let heroA = dyn(0x064E3B, 0x0F5A45)
-    static let heroB = dyn(0x047857, 0x0C473C)
-    static let heroC = dyn(0x059669, 0x0B3632)
-    static let heroD = dyn(0x10B981, 0x0D232A)
-    // 夜间主卡顶部径向高光收敛为柔和的薄荷微光；白天仍是白色 0.30 高光
-    static let heroSheen = dyn(0xFFFFFF, 0x34D399, lightAlpha: 0.30, darkAlpha: 0.12)
-    static let heroTitle = dyn(0xFFFFFF, 0xA7F3D0, lightAlpha: 0.88, darkAlpha: 0.88)
+    // Backgrounds & surfaces
+    static let bgTop = dyn(0xF6F7F4, 0x08100E)
+    static let bgBottom = dyn(0xEDF0EA, 0x0B1512)
+    static let surface = dyn(0xFFFFFF, 0x101B18)
+    static let surface2 = dyn(0xF1F3EE, 0x14211D)
+    static let cardFill = dyn(0xFFFFFF, 0x101B18)
+    static let cardFill2 = dyn(0xFFFFFF, 0x0E1816)
+    static let cardStroke = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
+    static let cardHighlight = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.0, darkAlpha: 0.20)
+    static let stroke = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
+    static let barTrack = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.08)
+    static let ringTrack = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.09)
+    static let ringTick = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.24, darkAlpha: 0.22)
+    static let chartGrid = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.12, darkAlpha: 0.10)
+    static let shadowColor = dyn(0x0F3D31, 0x000000, lightAlpha: 0.10, darkAlpha: 0.30)
+    static let tabBarTop = dyn(0xFFFFFF, 0x14211D)
+    static let tabBarBottom = dyn(0xF3F5F0, 0x0F1A17)
+
+    // 左卡「全部目标加起来」：深松绿主卡（白天 #0F3D31 → #0E7C5A；夜间深翡翠松绿）
+    static let heroA = dyn(0x0F3D31, 0x0F4A3C)
+    static let heroB = dyn(0x0E4E3E, 0x0D4034)
+    static let heroC = dyn(0x0E6349, 0x0B332B)
+    static let heroD = dyn(0x0E7C5A, 0x0C2622)
+    static let heroSheen = dyn(0xFFFFFF, 0x34D399, lightAlpha: 0.14, darkAlpha: 0.10)
+    static let heroTitle = dyn(0xFFFFFF, 0xA7F3D0, lightAlpha: 0.84, darkAlpha: 0.88)
     static let heroNumber = dyn(0xFFFFFF, 0xF4FFF9)
-    static let heroCapsuleFill = dyn(0x032018, 0x000000, lightAlpha: 0.40, darkAlpha: 0.28)
-    static let heroCapsuleStroke = dyn(0xFFFFFF, 0x34D399, lightAlpha: 0.26, darkAlpha: 0.24)
+    static let heroCapsuleFill = dyn(0x000000, 0x000000, lightAlpha: 0.24, darkAlpha: 0.28)
+    static let heroCapsuleStroke = dyn(0xFFFFFF, 0x34D399, lightAlpha: 0.22, darkAlpha: 0.24)
     static let heroCapsuleText = dyn(0xFFFFFF, 0xA7F3D0)
-    // 右卡「本月花出」夜间微调为暖铜琥珀（#38231B → #24191D → #171822），与左卡明暗体量 1:1
-    static let spendBgTop = dyn(0xFFE7CF, 0x38231B)
-    static let spendBgMid = dyn(0xFFDEDA, 0x24191D)
-    static let spendBgBottom = dyn(0xFFF1DE, 0x171822)
-    static let spendLabel = dyn(0x9A3412, 0xFFD3B0)
-    static let spendTotal = dyn(0xC2410C, 0xFDBA74)
-    static let spendLink = dyn(0xB93D0C, 0xFB923C)
-    static let amberCardTop = dyn(0xFFF4D8, 0x3A2C14)
-    static let amberCardBottom = dyn(0xFFE7C2, 0x131C2E)
-    static let iceCardTop = dyn(0xE6F3FF, 0x16293F)
-    static let iceCardBottom = dyn(0xDCEBFF, 0x131C2E)
-    static let violetCardTop = dyn(0xFBF8FF, 0x2B2145)
-    static let violetCardBottom = dyn(0xF0FBF6, 0x131C2E)
+    static let heroStroke = dyn(0xFFFFFF, 0x34D399, lightAlpha: 0.20, darkAlpha: 0.30)
+
+    // 右卡「本月花出」：白天纯白卡片 + 极淡暖橘微光 + 暖橘数字；夜间暖铜琥珀深卡（与左卡明暗体量 1:1）
+    static let spendBgTop = dyn(0xFFFFFF, 0x241B16)
+    static let spendBgMid = dyn(0xFFFEFC, 0x1B1614)
+    static let spendBgBottom = dyn(0xFFFBF6, 0x101B18)
+    static let spendSheen = dyn(0xEE7B3C, 0xEE8A52, lightAlpha: 0.10, darkAlpha: 0.14)
+    static let spendStroke = dyn(0xEE7B3C, 0xE8955A, lightAlpha: 0.28, darkAlpha: 0.26)
+    static let spendLabel = dyn(0x8A5A3C, 0xE8B48E)
+    static let spendTotal = dyn(0xC2571C, 0xF3B183)
+    static let spendLink = dyn(0xB4531B, 0xEE9C66)
+    static let amberCardTop = dyn(0xFBF4E8, 0x231C14)
+    static let amberCardBottom = dyn(0xFDF8F0, 0x101B18)
+    static let iceCardTop = dyn(0xEDF2F7, 0x15221F)
+    static let iceCardBottom = dyn(0xF5F8FA, 0x101B18)
+    static let violetCardTop = dyn(0xF4F1F8, 0x1B1B26)
+    static let violetCardBottom = dyn(0xF8F6FB, 0x101B18)
 
     // Controls & translucent fills
-    static let controlFill = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.06)
-    static let controlFillSoft = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.035, darkAlpha: 0.035)
-    static let controlFillStrong = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.10)
-    static let insetFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.045, darkAlpha: 0.20)
-    // v2.4.1：目标卡 4 格指标条改用清亮的微透白玻璃底（白天微透白 / 夜间极淡白）
-    // v2.4.4：夜间微微提亮至 white 0.065，让数字块和底卡区分更明晰
-    static let metricStripFill = dyn(0xFFFFFF, 0xFFFFFF, lightAlpha: 0.55, darkAlpha: 0.065)
-    static let inputFill = dyn(0x0F172A, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
-    static let selectionRing = dyn(0x0F172A, 0xFFFFFF)
-    static let toastBg = dyn(0xFFFFFF, 0x0A1C15, lightAlpha: 0.98, darkAlpha: 0.96)
-    // v2.4.2：干净高质感卡片底与轻描边（零 GPU 离屏）：白天白 0.92 / 夜间 #141C2B
-    // v2.4.4：夜间卡面统一收敛到更干净的 #131B29，配 white 0.08 细腻白边
-    static let cardPanelFill = dyn(0xFFFFFF, 0x131B29, lightAlpha: 0.92, darkAlpha: 1.0)
-    static let cardPanelStroke = dyn(0x000000, 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
-    static let chipFill = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.07)
+    static let controlFill = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.06)
+    static let controlFillSoft = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.04, darkAlpha: 0.04)
+    static let controlFillStrong = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.075, darkAlpha: 0.10)
+    static let insetFill = dyn(0x0F3D31, 0x000000, lightAlpha: 0.045, darkAlpha: 0.22)
+    static let metricStripFill = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.045, darkAlpha: 0.06)
+    static let inputFill = dyn(0x0F3D31, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
+    static let selectionRing = dyn(0x0F3D31, 0xFFFFFF)
+    static let toastBg = dyn(0xFFFFFF, 0x10201B, lightAlpha: 0.98, darkAlpha: 0.96)
+    static let cardPanelFill = dyn(0xFFFFFF, 0x101B18, lightAlpha: 1.0, darkAlpha: 1.0)
+    static let cardPanelStroke = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.08)
+    static let chipFill = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.06)
+    static let chipStroke = dyn(0x0F3D31, 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.04)
 
     // Accents
-    static let mint = dyn(0x036B4C, 0x34D399)
-    static let mintHi = dyn(0x065F46, 0x6EE7B7)
-    static let green = dyn(0x047857, 0x10B981)
-    static let gold = dyn(0xA84B08, 0xFBBF24)
-    static let goldDeep = dyn(0x92400E, 0xD97706)
-    static let out = dyn(0xA8380B, 0xFB923C)
-    static let sky = dyn(0x1D4ED8, 0x60A5FA)
-    static let violet = dyn(0x6D28D9, 0xA78BFA)
-    static let violetText = dyn(0x6D28D9, 0xC4B5FD)
-    static let coral = dyn(0xA8380B, 0xFB923C)
-    static let coral2 = dyn(0x9A3412, 0xF97316)
-    static let need = dyn(0x1D4ED8, 0x60A5FA)
-    static let needText = dyn(0x1D4ED8, 0x93C5FD)
-    // v2.4.4：夜间「轻松休息中」蓝色胶囊——更亮的冰蓝文字 + 更实的蓝底 + 清晰描边，一眼看清
-    static let restPillText = dyn(0x1D4ED8, 0xBFDBFE)
-    static let restPillFill = dyn(0x1D4ED8, 0x60A5FA, lightAlpha: 0.12, darkAlpha: 0.24)
-    static let restPillStroke = dyn(0x1D4ED8, 0x60A5FA, lightAlpha: 0.35, darkAlpha: 0.55)
-    static let flex = dyn(0xA84B08, 0xFBBF24)
-    static let want = dyn(0xBE123C, 0xFB7185)
-    static let goldText = dyn(0xA84B08, 0xFCD34D)
-    static let danger = dyn(0xBE123C, 0xF87171)
-    static let chartPeach = dyn(0xB45309, 0xFFB56B)
-    static let chartLavender = dyn(0x7C3AED, 0xC9A7FF)
-    static let chartSage = dyn(0x15803D, 0xA8E0B0)
-    static let chartRose = dyn(0xBE123C, 0xFF9F9F)
+    static let pine = Color(lightHex: 0x0F3D31, darkHex: 0x16805F)       // 选中胶囊实心深松绿
+    static let coralFill = Color(lightHex: 0xD2621F, darkHex: 0xC96A36)  // 花钱选中胶囊实心暖橘
+    static let mint = dyn(0x0E7C5A, 0x34D399)
+    static let mintHi = dyn(0x0F3D31, 0x6EE7B7)
+    static let green = dyn(0x0E7C5A, 0x10B981)
+    static let gold = dyn(0x9A6516, 0xE8B364)
+    static let goldDeep = dyn(0x855412, 0xC98A2E)
+    static let out = dyn(0xB4531B, 0xE89A62)
+    static let sky = dyn(0x2F5D8C, 0x7FB0DE)
+    static let violet = dyn(0x5B4B8A, 0xA99BD4)
+    static let violetText = dyn(0x5B4B8A, 0xC4B5FD)
+    static let coral = dyn(0xC2571C, 0xEE8A52)
+    static let coral2 = dyn(0xB34A14, 0xE5793F)
+    static let need = dyn(0x2F5D8C, 0x7FB0DE)
+    static let needText = dyn(0x2F5D8C, 0xBFDBFE)
+    static let restPillText = dyn(0x2F5D8C, 0xBFDBFE)
+    static let restPillFill = dyn(0x2F5D8C, 0x60A5FA, lightAlpha: 0.09, darkAlpha: 0.24)
+    static let restPillStroke = dyn(0x2F5D8C, 0x60A5FA, lightAlpha: 0.28, darkAlpha: 0.55)
+    static let flex = dyn(0x9A6516, 0xE8B364)
+    static let want = dyn(0xB04049, 0xE88D95)
+    static let goldText = dyn(0x8A5512, 0xE8B364)
+    static let danger = dyn(0xB03A3F, 0xEB8B8B)
+    static let chartPeach = dyn(0xC2571C, 0xEE9C66)
+    static let chartLavender = dyn(0x6B5B9A, 0xB7A7DD)
+    static let chartSage = dyn(0x0E7C5A, 0x7BC9A6)
+    static let chartRose = dyn(0xB04049, 0xE88D95)
+
+    // 实心主按钮渐变（配 onAccent / onCoralAccent 文字）
+    static let submitA = dyn(0x16664F, 0x16805F)
+    static let submitB = dyn(0x0F3D31, 0x0C4A39)
+    static let outSubmitA = dyn(0xD07F40, 0xC96A36)
+    static let outSubmitB = dyn(0xA84E18, 0x9C5528)
+    static let spendSubmitA = dyn(0xDB6A24, 0xD9824C)
+    static let spendSubmitB = dyn(0xB84F16, 0xB85E2C)
 
     // Text
-    static let text = dyn(0x0F172A, 0xF8FAFC)
-    static let subtext = dyn(0x475569, 0x94A3B8)
-    static let subtext2 = dyn(0x5B6B82, 0x64748B)
-    static let onAccent = Color(hex: 0x062018)
-    static let onCoralAccent = Color(hex: 0x2A1204)
+    static let text = dyn(0x0F2A22, 0xF2F7F4)
+    static let subtext = dyn(0x5A6B63, 0x9AAFA6)
+    static let subtext2 = dyn(0x6E7E76, 0x6C8078)
+    static let onAccent = Color(lightHex: 0xFFFFFF, darkHex: 0x04211A)
+    static let onPine = Color.white
+    static let onCoralAccent = Color(lightHex: 0xFFFFFF, darkHex: 0x2A1204)
 
     static func necessityColor(_ key: String) -> Color {
         if key == "need" { return need }
@@ -250,10 +300,9 @@ struct BackgroundView: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.mint.opacity(0.20), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
-            RadialGradient(colors: [Theme.need.opacity(0.11), .clear], center: .topTrailing, startRadius: 10, endRadius: 400)
-            RadialGradient(colors: [Theme.violet.opacity(0.07), .clear], center: .trailing, startRadius: 10, endRadius: 360)
-            RadialGradient(colors: [Theme.coral.opacity(0.09), .clear], center: .bottom, startRadius: 10, endRadius: 560)
+            // v2.4.9：克制的鼠尾草绿 / 暖橘微光，保持奶油质感画布干净通透
+            RadialGradient(colors: [Theme.mint.opacity(0.10), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
+            RadialGradient(colors: [Theme.coral.opacity(0.06), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 480)
         }
         // v2.3.4：纯装饰渐变一次性栅格化，滚动/切页时不再逐帧重绘
         .drawingGroup(opaque: true)
@@ -290,17 +339,19 @@ struct LedgerGlassChipModifier: ViewModifier {
     var shape: LedgerGlassShape
     var alwaysTint: Bool
     var interactive: Bool
+    var selectedFill: Color = Theme.pine
 
+    // v2.4.9：选中 = 实心深松绿（或暖橘）胶囊 + 白色图文；次级 = 轻透鼠尾草灰底 + 细描边；alwaysTint = 柔和语义色。
     private var fill: Color {
-        if isSelected { return tint.opacity(0.20) }
-        if alwaysTint { return tint.opacity(0.13) }
+        if isSelected { return selectedFill }
+        if alwaysTint { return tint.opacity(0.11) }
         return Theme.chipFill
     }
 
     private var stroke: Color {
-        if isSelected { return tint.opacity(0.55) }
-        if alwaysTint { return tint.opacity(0.36) }
-        return Theme.stroke
+        if isSelected { return Color.clear }
+        if alwaysTint { return tint.opacity(0.26) }
+        return Theme.chipStroke
     }
 
     func body(content: Content) -> some View {
@@ -375,8 +426,9 @@ extension View {
                          isSelected: Bool = false,
                          shape: LedgerGlassShape = .capsule,
                          alwaysTint: Bool = false,
-                         interactive: Bool = true) -> some View {
-        modifier(LedgerGlassChipModifier(tint: tint, isSelected: isSelected, shape: shape, alwaysTint: alwaysTint, interactive: interactive))
+                         interactive: Bool = true,
+                         selectedFill: Color = Theme.pine) -> some View {
+        modifier(LedgerGlassChipModifier(tint: tint, isSelected: isSelected, shape: shape, alwaysTint: alwaysTint, interactive: interactive, selectedFill: selectedFill))
     }
 
     func ledgerGlassPanel(cornerRadius: CGFloat = 22,
@@ -419,8 +471,9 @@ struct TintedCardModifier: ViewModifier {
             .background {
                 ZStack {
                     shape.fill(Theme.cardPanelFill)
+                    // v2.4.9：目标主题卡只留一层很淡的语义色微光，卡面仍是干净的纯白 / 深松绿黑卡
                     shape.fill(
-                        LinearGradient(colors: [tint.opacity(strength * 0.55), tint.opacity(strength * 0.10)],
+                        LinearGradient(colors: [tint.opacity(strength * 0.42), tint.opacity(strength * 0.06)],
                                        startPoint: .topTrailing, endPoint: .bottomLeading)
                     )
                 }
@@ -441,6 +494,54 @@ extension View {
     func readableWidth(_ width: CGFloat = 1120) -> some View {
         self.frame(maxWidth: width, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
+    }
+}
+
+// MARK: - v2.4.9 Motion helpers (统一弹性曲线 + 数值滚动)
+
+extension Animation {
+    /// 统一弹性曲线：关键数字滚动、胶囊切换、圆环读数变化
+    static let ledgerSpring = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    /// 圆环进度弧 / 端点圆点：平滑跟手，不过冲
+    static let ledgerRingSpring = Animation.spring(response: 0.6, dampingFraction: 0.86)
+}
+
+/// v2.4.9：数值滚动过渡（iOS 17+ 原生 `.contentTransition(.numericText())`，iOS 16 静默回退）。
+private struct RollingNumberModifier: ViewModifier {
+    var value: Double
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content
+                .contentTransition(.numericText())
+                .animation(.ledgerSpring, value: value)
+        } else {
+            content
+        }
+    }
+}
+
+private struct RollingTextModifier: ViewModifier {
+    var token: String
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content
+                .contentTransition(.numericText())
+                .animation(.ledgerSpring, value: token)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// 给关键数字加上原生滚动过渡：数值变化时数字逐位滚动，0 额外依赖、120fps 顺滑。
+    func rollingNumber(_ value: Double) -> some View {
+        modifier(RollingNumberModifier(value: value))
+    }
+
+    /// 文本型数字（如「¥1,200」）的滚动过渡：按字符串变化触发。
+    func rollingText(_ token: String) -> some View {
+        modifier(RollingTextModifier(token: token))
     }
 }
 
@@ -488,7 +589,7 @@ struct ChipButton: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .foregroundStyle(isOn ? tint : Theme.text.opacity(0.85))
+            .foregroundStyle(isOn ? Theme.onPine : Theme.text.opacity(0.85))
             .ledgerGlassChip(tint: tint, isSelected: isOn, shape: .capsule)
             .contentShape(Capsule())
         }
@@ -571,6 +672,7 @@ struct StatCard: View {
                 .foregroundStyle(highlight ? tint : Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .rollingText(value)
             Text(caption)
                 .font(.caption2)
                 .foregroundStyle(Theme.subtext)

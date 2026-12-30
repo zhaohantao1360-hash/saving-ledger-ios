@@ -106,7 +106,7 @@ struct ChallengeView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
-                .foregroundStyle(on ? Theme.mint : Theme.subtext)
+                .foregroundStyle(on ? Theme.onPine : Theme.subtext)
                 .ledgerGlassChip(tint: Theme.mint, isSelected: on, shape: .capsule)
                 .contentShape(Capsule())
             }

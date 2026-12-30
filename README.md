@@ -1,6 +1,25 @@
-# 存钱小账本（iOS / iPadOS v2.4.7）
+# 存钱小账本（iOS / iPadOS v2.4.9）
 
 SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0 及以上），零第三方依赖。
+
+## v2.4.9 新增（奶油鼠尾草 × 深松绿视觉升级 + 表盘刻度圆环 + 键盘弹出顶部遮挡修复）
+
+参考用户挑选的「深松绿刻度圆环」UI 风格做的双端视觉升级，功能与数据格式不变，不回退 v2.4.8 / v2.4.7 / v2.4.6 / v2.4.5 / v2.4.4 / v2.4.3 / v2.4.2 任何修复、流畅度优化与审计修复；`.github/workflows/ios.yml` 与 `sim-test.yml` 未改动。
+
+- **克制的奶油鼠尾草 × 深松绿 × 暖橘配色**：白天画布改 `#F6F7F4`（底部 `#EDF0EA`），卡片纯白 `#FFFFFF` + 1px 极细深松绿描边（`#0F3D31` 7%），主色 `#0F3D31` / `#0E7C5A`，暖橘 `#EE7B3C` 作花钱与点缀；夜间保留深曜石松绿画布 `#08100E`（底部 `#0B1512`）、卡片 `#101B18`、翡翠松绿主色与柔和暖铜琥珀花钱色，不刺眼、不霓虹。背景微光收敛为两层克制的鼠尾草绿 / 暖橘径向渐变。
+- **「全部目标加起来」主卡**：白天改深松绿渐变（`#0F3D31 → #0E4E3E → #0E6349 → #0E7C5A`）+ 克制的白色柔高光边；夜间深翡翠松绿渐变，与右侧花钱卡保持 1:1 明暗体量。
+- **「本月花出」卡**：白天从桃橙渐变改为纯白卡片 + 极淡暖橘微光 + 暖橘数字与细橘边；夜间暖铜琥珀深卡（`#241B16 → #1B1614 → #101B18`）。
+- **表盘刻度圆环（`GoalRingView` 重写）**：外圈 60 根刻度（每 5 根一根加长主刻度，已走过部分随进度染成目标强调色），圆环进度弧 9pt 圆帽平滑填充 + 发光圆角端点圆点（白描边 + 柔光晕），居中显示大号等宽粗体百分比 + 「已存 ¥x」+「/ ¥目标」目标读数（仍可点圆环切换已存 / 还差 / 预计达成）。全部用 `Canvas` + 少量形状，一次栅格化，零阴影模糊堆砌。
+- **原生数值滚动过渡**：主卡总额、本月花出、本周花出、圆环百分比 / 已存 / 还差、目标「还差 ¥x」、里程碑差额、每日 / 每周 / 每月 / 预计达成四格、统计卡数字等关键数字加 `.contentTransition(.numericText())` + 统一弹性曲线（`.spring(response: 0.34, dampingFraction: 0.86)`，iOS 16 自动回退）；圆环弧与端点用 `.spring(response: 0.6, dampingFraction: 0.86)`。
+- **触感胶囊与控件**：选中的分段 / 标签 / 快捷金额 / 目标切换胶囊改为实心深松绿（花钱语境为实心暖橘）+ 白色图标文字；次级胶囊改为轻透鼠尾草灰底 + 1px 细描边；`alwaysTint` 语义胶囊（按计划 / 零钱凑整 / 语音记账 / 放进冷静池）为柔和语义色；主按钮改为深松绿实心渐变（取出暖棕、花钱暖橘）；Milestone 完成圆点、确认按钮等白字对比度同步修正（`onAccent` 日间白 / 夜间深墨动态）。系统原生 Liquid Glass 底栏保持不变（仅全局 tint 改成新深松绿），iOS 16–25 悬浮底栏与 iPad 侧边栏选中项同步为深松绿实心胶囊。
+- **修复键盘弹出后内容撞状态栏 / 灵动岛**：点「记一笔」或小组件深链自动聚焦金额框、键盘把 ScrollView 顶上去时，iOS 26 的 `.scrollEdgeEffectStyle(.soft)` 不激活，圆环与文字直接盖在时间与灵动岛上（v2.4.7 / v2.4.8 模拟器截图 `06-add-save.png` 可见）。新增 `HomeTopScrim`：通过滚动偏移哨兵 + 键盘通知判断「已滚过顶部或键盘弹出」时淡入一层与画布同色（白天 `#F6F7F4` / 夜间 `#08100E`）的安全区柔边遮罩，静止在顶部时完全透明无缝（不会再出现 v2.4.2 的硬边白条）。
+- **小组件**：保持现有结构，主题色与夜间卡面底同步到新配色。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 均升至 `MARKETING_VERSION = 2.4.9`、`CURRENT_PROJECT_VERSION = 20`；`Store.appVersionText` 兜底、「我的 → 关于」说明与本 README 同步更新；自动发布 Release `v2.4.9`。
+
+## v2.4.8 新增（目标卡标题行整宽 + 铅笔编辑按钮 + 「还剩 N 天」）
+
+- 目标卡标题行（图标 + 名称 / 日期）独占整卡宽度，编辑改为紧凑的铅笔图标胶囊按钮，修复目标名称与日期被截断；日期改为「2027/06/30 · 还剩 182 天」。
+- **版本与发布**：主 App 与 `SavingLedgerWidget` 升至 `MARKETING_VERSION = 2.4.8`、`CURRENT_PROJECT_VERSION = 19`；Release `v2.4.8`。
 
 ## v2.4.7 新增（合入 PR #2 CSV 导出公式注入边界 + PR #3 编辑记录余额校验）
 
@@ -200,7 +219,7 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 推送到 `main`（或推送 `v*` 标签）后，Actions 会在 macOS 环境里用 XcodeGen + xcodebuild 编译未签名包，并：
 
 1. 打包 `SavingLedger.ipa`，上传为 Actions 产物 `SavingLedger-ipa`（zip）；
-2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.7`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
+2. 读取 `project.yml` 里的 `MARKETING_VERSION`，自动创建/更新 GitHub Release（当前版本标签 `v2.4.9`），把 `SavingLedger.ipa` 直接挂到 Releases 页面，点开即可下载。
 
 `.github/workflows/ios.yml` 已包含 `permissions: contents: write` 与 `softprops/action-gh-release@v2`，推送 `main` 后无需手动挂载附件；`ci/ios-workflow-v2.yml` 仅为同内容参考副本。
 
@@ -211,4 +230,4 @@ SwiftUI + Swift Charts 写的存钱小账本，iPhone 与 iPad 通用（iOS 16.0
 3. 签名后安装到 iPhone 或 iPad。首次打开如提示「未受信任的开发者」，到「设置 → 通用 → VPN 与设备管理」里信任证书。
 4. 数据只保存在本机（UserDefaults），不自动同步 iCloud；换设备或删 App 前先在「我的 → 备份与导出」导出 JSON 备份。
 
-Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.7 (18)。
+Bundle ID 是 `com.zhaohantao.savingledger`（小组件扩展 `com.zhaohantao.savingledger.widget`），显示名「存钱」，版本 2.4.9 (20)。

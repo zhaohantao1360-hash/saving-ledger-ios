@@ -1,17 +1,22 @@
 import SwiftUI
+import Combine
 
 struct HomeView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var router: AppRouter
     @Environment(\.horizontalSizeClass) private var hSize
-    @Environment(\.colorScheme) private var colorScheme
     @State private var showNewGoal = false
+    // v2.4.9：顶部安全区柔边遮罩状态（滚过顶部或键盘弹出时激活）
+    @State private var scrollBaseline: CGFloat?
+    @State private var scrolledPastTop = false
+    @State private var keyboardUp = false
 
     private var isRegular: Bool { hSize == .regular }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
+                scrollOffsetSentinel
                 homeTitle
                 if !store.duePlans.isEmpty {
                     DuePlansCard()
@@ -63,14 +68,58 @@ struct HomeView: View {
             .padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
+        .coordinateSpace(name: "homeScroll")
         // v2.4.3：顶部滚动边缘改柔和渐隐——iOS 26+ 系统原生 .soft scrollEdgeEffect，
         // 低版本平滑透明渐变；不再画硬边白条，静止时与渐变背景浑然一体
         .homeTopScrollEdgeEffect()
+        // v2.4.9：键盘弹出 / 滚动离开顶部时，激活与画布同色的安全区柔边遮罩，
+        // 内容不再撞进状态栏时间与灵动岛；静止在顶部时完全透明无缝
+        .overlay(alignment: .top) {
+            HomeTopScrim(active: scrolledPastTop || keyboardUp)
+        }
+        .onPreferenceChange(HomeScrollOffsetKey.self) { y in
+            // 回到主线程再更新 UI 状态（onPreferenceChange 闭包在新 SDK 上是 @Sendable）
+            DispatchQueue.main.async {
+                handleScrollOffset(y)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+        }
         .background(BackgroundView())
         // v2.4.1：隐藏系统大标题导航栏，把「总览」放进滚动内容顶部，收紧上方留白（仍遵守顶部安全区，不贴撞灵动岛）
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showNewGoal) {
             GoalEditorView(goal: nil)
+        }
+    }
+
+    // MARK: v2.4.9 滚动 / 键盘顶部遮罩
+
+    private var scrollOffsetSentinel: some View {
+        GeometryReader { geo in
+            Color.clear
+                .preference(key: HomeScrollOffsetKey.self, value: geo.frame(in: .named("homeScroll")).minY)
+        }
+        .frame(height: 0)
+        .accessibilityHidden(true)
+    }
+
+    private func handleScrollOffset(_ y: CGFloat) {
+        // 首次布局记录内容静止在顶部的基准偏移（含顶部安全区 + 内边距），
+        // 之后偏移小于基准即说明内容已向上滚动（键盘把 ScrollView 顶起也算），激活遮罩。
+        guard y.isFinite else { return }
+        if scrollBaseline == nil {
+            scrollBaseline = y
+            return
+        }
+        guard let base = scrollBaseline else { return }
+        let past = y < base - 2
+        if past != scrolledPastTop {
+            scrolledPastTop = past
         }
     }
 
@@ -104,6 +153,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.heroNumber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .rollingNumber(store.totalActiveSaved)
                 // v2.4.4：底部胶囊行推到底边，与右卡「花钱统计 ›」底边齐平
                 Spacer(minLength: 6)
                 heroCapsuleRow
@@ -120,20 +170,12 @@ struct HomeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
             .overlay {
-                // v2.4.4：夜间用柔和的薄荷绿细高光描边；白天维持原样（iOS 26+ 白色柔高光边 / 低版本薄荷边）
-                if colorScheme == .dark {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color(hex: 0x34D399).opacity(0.32), lineWidth: 1)
-                } else if #available(iOS 26.0, *) {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
-                } else {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color(hex: 0x6EE7B7).opacity(0.35), lineWidth: 1)
-                }
+                // v2.4.9：深松绿主卡只留一圈克制的白色（夜间薄荷）柔高光边
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Theme.heroStroke, lineWidth: 1)
             }
             // v2.3.5：全屏只保留 Hero 主卡这一处轻阴影
-            .shadow(color: Theme.heroC.opacity(0.26), radius: 6, x: 0, y: 3)
+            .shadow(color: Theme.heroA.opacity(0.22), radius: 6, x: 0, y: 3)
             .frame(maxWidth: .infinity, minHeight: 118, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
@@ -223,12 +265,13 @@ struct HomeView: View {
                     .foregroundStyle(Theme.spendTotal)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
+                    .rollingNumber(store.monthExpenseNow)
                 if budget > 0 {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.spendLabel.opacity(0.16))
+                            Capsule().fill(Theme.spendTotal.opacity(0.14))
                             Capsule()
-                                .fill(LinearGradient(colors: [Color(hex: 0xFDBA74), Color(hex: 0xFB7185)],
+                                .fill(LinearGradient(colors: [Color(hex: 0xEE7B3C), Color(hex: 0xD2621F)],
                                                      startPoint: .leading, endPoint: .trailing))
                                 .frame(width: max(3, geo.size.width * CGFloat(min(1, max(0, store.monthExpenseNow / budget)))))
                         }
@@ -241,6 +284,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.spendLabel.opacity(0.92))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                    .rollingNumber(store.weekExpenseNow)
                 // v2.4.4：底部入口推到底边，与左卡胶囊底边对齐
                 Spacer(minLength: 6)
                 Text("花钱统计 ›")
@@ -254,23 +298,15 @@ struct HomeView: View {
                 ZStack {
                     LinearGradient(colors: [Theme.spendBgTop, Theme.spendBgMid, Theme.spendBgBottom],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
-                    RadialGradient(colors: [Theme.coral.opacity(0.16), .clear],
+                    RadialGradient(colors: [Theme.spendSheen, .clear],
                                    center: .topTrailing, startRadius: 4, endRadius: 140)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             )
             .overlay {
-                // v2.4.4：夜间用暖铜橙细描边；白天维持原样（iOS 26+ 白色柔高光边 / 低版本珊瑚边）
-                if colorScheme == .dark {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color(hex: 0xFB923C).opacity(0.28), lineWidth: 1)
-                } else if #available(iOS 26.0, *) {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
-                } else {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Theme.coral.opacity(0.42), lineWidth: 1)
-                }
+                // v2.4.9：白天纯白花钱卡配极淡暖橘细边；夜间暖铜琥珀细边
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Theme.spendStroke, lineWidth: 1)
             }
             // v2.3.5：去掉滚动列表里的离屏阴影，改用高对比描边衬出立体感
             .frame(maxWidth: .infinity, minHeight: 118, maxHeight: .infinity, alignment: .topLeading)
@@ -314,7 +350,7 @@ struct HomeView: View {
                         .padding(.leading, 5)
                         .padding(.trailing, 12)
                         .frame(minHeight: 44)
-                        .foregroundStyle(selected ? Theme.text : Theme.text.opacity(0.85))
+                        .foregroundStyle(selected ? Theme.onPine : Theme.text.opacity(0.85))
                         .ledgerGlassChip(tint: acc.color, isSelected: selected, shape: .capsule)
                         .contentShape(Capsule())
                     }
@@ -431,7 +467,7 @@ struct GoalCardView: View {
             }
             actionRow
         }
-        .tintedCard(tint: accent.color, padding: 18, strength: isResting ? 0.10 : 0.28)
+        .tintedCard(tint: accent.color, padding: 18, strength: isResting ? 0.06 : 0.18)
         .saturation(isResting ? 0.72 : 1.0)
         .animation(.easeInOut(duration: 0.3), value: isResting)
         .sheet(isPresented: $showEditor) {
@@ -524,6 +560,7 @@ struct GoalCardView: View {
                         .font(.footnote.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.text)
+                        .rollingNumber(rem)
                 }
             }
         } else {
@@ -560,6 +597,7 @@ struct GoalCardView: View {
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .rollingText(value)
             Text(label)
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.subtext)
@@ -580,7 +618,7 @@ struct GoalCardView: View {
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
-                        .foregroundStyle(accent.color)
+                        .foregroundStyle(Theme.onPine)
                         .ledgerGlassChip(tint: accent.color, isSelected: true, shape: .capsule)
                         .contentShape(Capsule())
                 }
@@ -653,6 +691,7 @@ struct MilestoneRow: View {
                             .font(.caption.weight(.bold))
                             .monospacedDigit()
                             .foregroundStyle(Theme.text)
+                            .rollingNumber(nextNeed)
                     }
                 } else {
                     Text("5 个小里程碑全部达成 🎉")
@@ -730,7 +769,7 @@ struct RecordFormCard: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .foregroundStyle(Theme.coral)
-                        .ledgerGlassChip(tint: Theme.coral, isSelected: true, shape: .capsule)
+                        .ledgerGlassChip(tint: Theme.coral, shape: .capsule, alwaysTint: true)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(GlassChipButtonStyle(scale: 0.96))
@@ -849,7 +888,7 @@ struct RecordFormCard: View {
             segmentButton(title: "取出", active: form.recordMode == "out", tint: Theme.out) {
                 store.setRecordMode("out")
             }
-            segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral) {
+            segmentButton(title: "花钱", active: form.recordMode == "expense", tint: Theme.coral, selectedFill: Theme.coralFill) {
                 store.setRecordMode("expense")
             }
         }
@@ -857,13 +896,13 @@ struct RecordFormCard: View {
         .background(Theme.insetFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func segmentButton(title: String, active: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+    private func segmentButton(title: String, active: Bool, tint: Color, selectedFill: Color = Theme.pine, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.footnote.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(active ? tint : Theme.subtext)
-                .ledgerGlassChip(tint: tint, isSelected: active, shape: .capsule)
+                .foregroundStyle(active ? Theme.onPine : Theme.subtext)
+                .ledgerGlassChip(tint: tint, isSelected: active, shape: .capsule, selectedFill: selectedFill)
                 .contentShape(Capsule())
         }
         .buttonStyle(GlassChipButtonStyle(scale: 0.96))
@@ -962,7 +1001,7 @@ struct RecordFormCard: View {
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 11)
                 .frame(minHeight: 44)
-                .foregroundStyle(tint)
+                .foregroundStyle(on ? Theme.onPine : tint)
                 .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule, alwaysTint: true)
                 .contentShape(Capsule())
         }
@@ -982,7 +1021,7 @@ struct RecordFormCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(on ? tint : Theme.text.opacity(0.9))
+                .foregroundStyle(on ? Theme.onPine : Theme.text.opacity(0.9))
                 .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule)
                 .contentShape(Capsule())
         }
@@ -1066,15 +1105,15 @@ struct RecordFormCard: View {
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(
                     LinearGradient(
-                        colors: isOut ? [Color(hex: 0xF59E0B), Color(hex: 0xFB923C), Color(hex: 0xF97316)]
-                                      : [Color(hex: 0x0EA5A0), Color(hex: 0x10B981), Color(hex: 0x34D399)],
-                        startPoint: .leading, endPoint: .trailing
+                        colors: isOut ? [Theme.outSubmitA, Theme.outSubmitB]
+                                      : [Theme.submitA, Theme.submitB],
+                        startPoint: .top, endPoint: .bottom
                     ),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
                 )
                 .foregroundStyle(Theme.onAccent)
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1175,7 +1214,7 @@ struct RecordFormCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(on ? tint : Theme.text.opacity(0.85))
+                .foregroundStyle(on ? Theme.onPine : Theme.text.opacity(0.85))
                 .ledgerGlassChip(tint: tint, isSelected: on, shape: .capsule)
                 .contentShape(Capsule())
         }
@@ -1198,13 +1237,13 @@ struct RecordFormCard: View {
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(
-                    LinearGradient(colors: [Color(hex: 0xFB923C), Color(hex: 0xFB7185)],
-                                   startPoint: .leading, endPoint: .trailing),
+                    LinearGradient(colors: [Theme.spendSubmitA, Theme.spendSubmitB],
+                                   startPoint: .top, endPoint: .bottom),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
                 )
                 .foregroundStyle(Theme.onCoralAccent)
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1423,11 +1462,11 @@ struct LedgerCardView: View {
                 .font(.subheadline.weight(.bold))
                 .frame(width: 34, height: 34)
                 .background(
-                    LinearGradient(colors: r.isOut ? [Color(hex: 0xFDBA74), Color(hex: 0xF97316)] : [Color(hex: 0x34D399), Color(hex: 0x059669)],
+                    LinearGradient(colors: r.isOut ? [Theme.outSubmitA, Theme.outSubmitB] : [Theme.submitA, Theme.submitB],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )
-                .foregroundStyle(r.isOut ? Color(hex: 0x2A1204) : Color(hex: 0x021A13))
+                .foregroundStyle(Theme.onAccent)
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .stroke(Color.white.opacity(0.28), lineWidth: 1)
